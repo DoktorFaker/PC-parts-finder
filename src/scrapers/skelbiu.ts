@@ -63,3 +63,13 @@ export async function searchSkelbiu(query: string, maxPages = 2): Promise<RawLis
   }
   return out;
 }
+
+/** Newest listings of the whole category (orderBy=0 = newest first). */
+export function skelbiuLatestUrl(page = 1): string {
+  const path = page > 1 ? `${CATEGORY}${page}` : CATEGORY;
+  return `${BASE}${path}?orderBy=0&mobile_version=1`;
+}
+
+export async function fetchLatestPage(page = 1): Promise<RawListing[]> {
+  return parseSkelbiu(await fetchHtml(skelbiuLatestUrl(page)));
+}

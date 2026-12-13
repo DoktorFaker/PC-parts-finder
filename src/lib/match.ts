@@ -2,6 +2,7 @@ import { GPUS, type Gpu } from "../data/gpus";
 import { CPUS, type Cpu } from "../data/cpus";
 
 export type Category = "gpu" | "cpu";
+export type AnyCategory = Category | "ram" | "ssd" | "hdd";
 
 /** Lower-case, unify separators, split "rtx3060" -> "rtx 3060". */
 export function normalize(title: string): string {
@@ -48,7 +49,7 @@ const GPU_M = buildMatchers(GPUS);
 const CPU_M = buildMatchers(CPUS);
 
 /** Listing types we never want in price stats. */
-const WANTED_OR_SWAP = /\b(perku|nupirk\w*|ieskau|supirk\w*|superk\w*|keiciu|mainau|keisiu|iesko|reikalinga|reikia)\b/;
+const WANTED_OR_SWAP = /\b(perku|perkame|nupirk\w*|ieskau|supirk\w*|superk\w*|keiciu|mainau|keisiu|iesko|reikalinga|reikia)\b/;
 /** Empty boxes and broken/for-parts items. */
 const JUNK = /\b(dezut\w*|dezes?|tuscia\w* dez\w*|sugedus\w*|neveikian\w*|broken|for parts|daliai|dalims)\b/;
 // Whole computers (not parts). "kompiuteriui"/"kompiuteriams" ("for a computer") are fine in part titles.
@@ -56,6 +57,16 @@ const WHOLE_SYSTEM =
   /\b(kompiuter(is|iai|i|ius)|nesiojam(as|ieji|i) kompiuter\w*|laptop\w*|notebook\w*|macbook|(gaming |zaidimu )?pc( build)?|stacionar\w* kompiuter\w*|sistemin\w* blok\w*|all in one|komplekt\w*)\b(?! dal\w*| komponent\w*)/;
 /** Shop URL paths that hold whole computers. */
 const SYSTEM_URL = /\/(stacionarus-kompiuteriai|nesiojami-kompiuteriai|kompiuteriai|zaidimu-kompiuteriai|mini-kompiuteriai|planset\w*)\//;
+
+/** Flags that apply to any listing, whatever the part type. */
+export function commonFlags(title: string): string[] {
+  const t = normalize(title);
+  const f: string[] = [];
+  if (WANTED_OR_SWAP.test(t)) f.push("wanted");
+  if (JUNK.test(t)) f.push("junk");
+  if (WHOLE_SYSTEM.test(t)) f.push("system");
+  return f;
+}
 
 /** True when a listing is a complete PC/laptop rather than a part. */
 export function isWholeSystem(title: string, url = ""): boolean {

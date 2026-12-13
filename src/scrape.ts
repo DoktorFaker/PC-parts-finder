@@ -1,8 +1,10 @@
 import { GPUS, GPU_BY_ID, gpuQuery } from "./data/gpus";
 import { CPUS, CPU_BY_ID, cpuQuery } from "./data/cpus";
-import { isWholeSystem, matchTitle, type Category } from "./lib/match";
+import { commonFlags, isWholeSystem, matchTitle, type AnyCategory } from "./lib/match";
+import { detectType, type PartType } from "./lib/categorize";
+import { SPEC_BY_ID, SPEC_PARTS, matchSpec } from "./data/storage";
 import type { RawListing } from "./scrapers/common";
-import { searchSkelbiu } from "./scrapers/skelbiu";
+import { fetchLatestPage, searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 
@@ -14,7 +16,7 @@ export interface Env {
 }
 
 export interface Job {
-  category: Category;
+  category: AnyCategory;
   partId: string;
   query: string;
 }
@@ -23,25 +25,34 @@ export function allJobs(): Job[] {
   return [
     ...GPUS.map((g) => ({ category: "gpu" as const, partId: g.id, query: gpuQuery(g) })),
     ...CPUS.map((c) => ({ category: "cpu" as const, partId: c.id, query: cpuQuery(c) })),
+    ...SPEC_PARTS.map((p) => ({ category: p.category, partId: p.id, query: p.query })),
   ];
 }
 
 export interface Classified extends RawListing {
-  category: Category;
+  category: PartType;
   partId: string | null;
   flags: string[];
 }
 
 /** Match a raw listing to a part and decide whether it is clean enough for stats. */
-export function classify(raw: RawListing, category: Category): Classified {
-  const m = matchTitle(raw.title, category);
-  const flags = [...m.flags];
+/** varle.lt URL path that holds each kind of part. */
+const VARLE_PATH: Record<AnyCategory, string> = {
+  gpu: "/vaizdo-plokstes/",
+  cpu: "/procesoriai/",
+  ram: "/atmintys-ram/",
+  ssd: "/kietieji-diskai/",
+  hdd: "/kietieji-diskai/",
+};
+
+export function classify(raw: RawListing, category: AnyCategory): Classified {
+  const m = category === "gpu" || category === "cpu" ? matchTitle(raw.title, category) : matchSpec(raw.title, category);
+  const flags = [...new Set([...m.flags, ...commonFlags(raw.title)])];
   if (raw.price === null) flags.push("no-price");
   if (!flags.includes("system") && isWholeSystem(raw.title, raw.url)) flags.push("system");
   // varle.lt URLs carry the shop category; skip PCs/laptops/coolers that mention the part.
   if (raw.source === "varle" && !flags.includes("other-category")) {
-    const want = category === "gpu" ? "/vaizdo-plokstes/" : "/procesoriai/";
-    if (!raw.url.includes(want)) flags.push("other-category");
+    if (!raw.url.includes(VARLE_PATH[category])) flags.push("other-category");
   }
   return { ...raw, category, partId: m.part?.id ?? null, flags };
 }
@@ -160,6 +171,38 @@ async function setMeta(db: D1Database, key: string, value: string) {
     .run();
 }
 
+const TRACKED = new Set<PartType>(["gpu", "cpu", "ram", "ssd", "hdd"]);
+
+/** Classify a listing whose type we don't know yet (from the "latest" crawl). */
+export function classifyAny(raw: RawListing): Classified {
+  const type = detectType(raw.title);
+  if (TRACKED.has(type)) return classify(raw, type as AnyCategory);
+  const flags = commonFlags(raw.title);
+  if (raw.price === null) flags.push("no-price");
+  return { ...raw, category: type, partId: null, flags };
+}
+
+/** Read the newest listings of the whole skelbiu desktop-components category. */
+export async function crawlLatest(db: D1Database, pages: number, now: number) {
+  const items: Classified[] = [];
+  for (let p = 1; p <= pages; p++) items.push(...(await fetchLatestPage(p)).map(classifyAny));
+  const upsert = db.prepare(
+    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13)
+     ON CONFLICT(id) DO UPDATE SET price=?7, title=?6, posted=?11, image=?10, last_seen=?13`,
+  );
+  const stmts = items
+    .filter((l) => l.price !== null)
+    .map((l) =>
+      upsert.bind(`${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price, l.city ?? null,
+        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now),
+    );
+  if (stmts.length) await db.batch(stmts);
+  // Forget listings nobody has seen for 4 days (sold, removed, or pushed off the feed).
+  await db.prepare(`DELETE FROM listings WHERE last_seen < ?1`).bind(now - 4 * 86400).run();
+  return stmts.length;
+}
+
 /** Scrape the next batch of parts (rotating through all of them over several runs). */
 export async function runBatch(env: Env, size?: number) {
   await ensureSchema(env.DB);
@@ -170,6 +213,11 @@ export async function runBatch(env: Env, size?: number) {
   const now = Math.floor(Date.now() / 1000);
   const errors: string[] = [];
   let saved = 0;
+  try {
+    saved += await crawlLatest(env.DB, 2, now);
+  } catch (e) {
+    errors.push(`latest: ${(e as Error).message}`);
+  }
   for (const job of batch) {
     const r = await scrapeJob(job);
     errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
@@ -182,7 +230,7 @@ export async function runBatch(env: Env, size?: number) {
 }
 
 export function partById(id: string) {
-  return GPU_BY_ID.get(id) ?? CPU_BY_ID.get(id) ?? null;
+  return GPU_BY_ID.get(id) ?? CPU_BY_ID.get(id) ?? SPEC_BY_ID.get(id) ?? null;
 }
 
 export { getMeta };

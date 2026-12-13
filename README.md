@@ -1,6 +1,7 @@
 # LT PC Deals
 
-Finds the cheapest **used** GPUs and CPUs in Lithuania and compares them with **new** shop prices.
+Finds the cheapest **used** PC parts in Lithuania (GPUs, CPUs, RAM, SSDs, hard drives, power supplies,
+motherboards, cases, cooling) and compares them with **new** shop prices.
 For every card it estimates FPS in 22 popular games at 1080p / 1440p / 4K, and it advises which
 CPUs, GPUs, motherboards and power supplies fit together. English and Polish, prices in EUR.
 Works in any browser and can be installed on Android and iPhone ("Add to Home Screen").
@@ -15,7 +16,10 @@ Works in any browser and can be installed on Android and iPhone ("Add to Home Sc
 
 Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketplace** (needs login).
 
-The **Search** tab also does a live search (same skelbiu category) on all three sites for anything else (RAM, motherboards, PSUs, SSDs).
+- **Latest**: every 15 minutes the newest 2 pages of the skelbiu category (sorted newest first, `orderBy=0`) are read,
+  and each listing is sorted into a type by its title (`src/lib/categorize.ts`).
+- **Prices**: GPUs and CPUs by model; RAM, SSDs and HDDs grouped by type and size (`src/data/storage.ts`), compared per GB.
+- **Search** (also the box in the header): first shows matching offers already collected, then searches the three sites live.
 
 ### How listings are cleaned
 
@@ -39,7 +43,7 @@ A paid source like the HowManyFPS API could replace them later.
 
 - One **Cloudflare Worker** (`src/index.ts`): serves the website from `public/` (Static Assets) plus a JSON API under `/api/*`
 - **D1** (SQLite) database for listings (`schema.sql`)
-- **Cron trigger** every 15 minutes scrapes the next 8 parts, so all ~120 parts refresh about every 4 hours
+- **Cron trigger** every 15 minutes reads the newest listings and scrapes the next 7 tracked parts, so all ~145 refresh about every 5 hours
   and each run stays under the free plan's 50 outgoing requests
 - Frontend: plain HTML/CSS/JS, no build step, installable PWA
 
@@ -48,9 +52,10 @@ A paid source like the HowManyFPS API could replace them later.
 | Endpoint | |
 |---|---|
 | `GET /api/deals?cat=gpu\|cpu&max=300&city=Vilnius&sort=value\|price\|discount\|newest` | Cheapest clean used offers |
-| `GET /api/parts?cat=gpu\|cpu` | Every part with used/new min price, saving, value |
+| `GET /api/parts?cat=gpu\|cpu\|ram\|ssd\|hdd` | Every part with used/new min price, saving, value |
 | `GET /api/part/:id?cpu=r5-5600&preset=high` | Offers, FPS table and pairing advice for one part |
 | `GET /api/build?cpu=..&gpu=..&preset=..` | Compatibility, bottleneck, PSU, FPS |
+| `GET /api/latest?type=psu&q=750w&max=100&sort=price` | Newest (or cheapest) used listings of any type |
 | `GET /api/live?q=ddr4+16gb` | Live search on all sources (cached 30 min) |
 | `GET /api/status` | Last scrape run and counts |
 | `POST /api/admin/scrape?size=10` | Run a scrape batch now (`Authorization: Bearer <ADMIN_TOKEN>`) |

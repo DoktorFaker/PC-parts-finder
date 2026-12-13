@@ -1,6 +1,7 @@
 import { GPUS, GPU_BY_ID, type Gpu } from "./data/gpus";
 import { CPUS, CPU_BY_ID, type Cpu } from "./data/cpus";
 import { GAMES } from "./data/games";
+import { SPEC_PARTS, type SpecPart } from "./data/storage";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem } from "./lib/match";
@@ -99,14 +100,38 @@ function cpuSummary(c: Cpu, s: PartStats) {
   };
 }
 
+function specSummary(p: SpecPart, s: PartStats) {
+  const perGb = (n: number | null) => (n ? Math.round((n / p.gb) * 1000) / 1000 : null);
+  const price = s.usedMin ?? s.newMin;
+  return {
+    ...p,
+    ...s,
+    savingPct: s.usedMin && s.newMin ? Math.round((1 - s.usedMin / s.newMin) * 100) : null,
+    usedPerGb: perGb(s.usedMin),
+    newPerGb: perGb(s.newMin),
+    // GB per euro
+    value: price ? Math.round((p.gb / price) * 10) / 10 : null,
+  };
+}
+
+const SPEC_CATS = ["ram", "ssd", "hdd"];
+
+function summarize(id: string, stats: Map<string, PartStats>) {
+  const s = stats.get(id) ?? EMPTY;
+  const g = GPU_BY_ID.get(id);
+  if (g) return gpuSummary(g, s);
+  const c = CPU_BY_ID.get(id);
+  if (c) return cpuSummary(c, s);
+  const sp = SPEC_PARTS.find((x) => x.id === id);
+  return sp ? specSummary(sp, s) : null;
+}
+
 async function handleParts(env: Env, url: URL) {
   const cat = url.searchParams.get("cat") ?? "gpu";
   const stats = await statsByPart(env.DB);
-  const parts =
-    cat === "cpu"
-      ? CPUS.map((c) => cpuSummary(c, stats.get(c.id) ?? EMPTY))
-      : GPUS.map((g) => gpuSummary(g, stats.get(g.id) ?? EMPTY));
-  return json({ parts });
+  const ids =
+    cat === "cpu" ? CPUS.map((c) => c.id) : SPEC_CATS.includes(cat) ? SPEC_PARTS.filter((p) => p.category === cat).map((p) => p.id) : GPUS.map((g) => g.id);
+  return json({ parts: ids.map((id) => summarize(id, stats)) });
 }
 
 async function handlePart(env: Env, id: string, url: URL) {
@@ -120,12 +145,13 @@ async function handlePart(env: Env, id: string, url: URL) {
   const preset = (url.searchParams.get("preset") as Preset) || "high";
   const cpu = CPU_BY_ID.get(url.searchParams.get("cpu") ?? "") ?? null;
   const isGpu = GPU_BY_ID.has(id);
+  const isCpu = CPU_BY_ID.has(id);
   return json({
-    part: isGpu ? gpuSummary(part as Gpu, stats) : cpuSummary(part as Cpu, stats),
+    part: summarize(id, new Map([[id, stats]])),
     used: results.filter((r) => r.kind === "used").map(publicListing),
     new: results.filter((r) => r.kind === "new").map(publicListing),
     fps: isGpu ? fpsTable(part as Gpu, cpu, preset) : null,
-    build: isGpu ? buildReport(cpu, part as Gpu) : buildReport(part as Cpu, null),
+    build: isGpu ? buildReport(cpu, part as Gpu) : isCpu ? buildReport(part as Cpu, null) : null,
   });
 }
 
@@ -156,7 +182,7 @@ async function handleDeals(env: Env, url: URL) {
   const stats = await statsByPart(env.DB);
   let sql = `SELECT * FROM listings WHERE kind = 'used' AND flags = '' AND price <= ?1`;
   const binds: unknown[] = [max];
-  if (cat === "gpu" || cat === "cpu") {
+  if (cat && ["gpu", "cpu", ...SPEC_CATS].includes(cat)) {
     sql += ` AND category = ?${binds.length + 1}`;
     binds.push(cat);
   }
@@ -169,8 +195,9 @@ async function handleDeals(env: Env, url: URL) {
   // Value index: performance per euro compared with the average part of the same
   // category (100 = average), so GPUs and CPUs can be ranked in one list.
   const avgValue: Record<string, number> = {};
-  for (const c of ["gpu", "cpu"] as const) {
-    const vals = (c === "gpu" ? GPUS : CPUS)
+  for (const c of ["gpu", "cpu", ...SPEC_CATS]) {
+    const list: Array<{ id: string; score: number }> = c === "gpu" ? GPUS : c === "cpu" ? CPUS : SPEC_PARTS.filter((p) => p.category === c);
+    const vals = list
       .map((p) => {
         const m = stats.get(p.id)?.usedMedian;
         return m ? p.score / m : null;
@@ -227,8 +254,7 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
   ]);
   const tag = (r: RawListing) => {
     const g = classify(r, "gpu");
-    const c = classify(r, "cpu");
-    const hit = g.partId ? g : c.partId ? c : null;
+    const hit = (["gpu", "cpu", "ram", "ssd", "hdd"] as const).map((cat) => (cat === "gpu" ? g : classify(r, cat))).find((x) => x.partId) ?? null;
     const flags = (hit ?? g).flags.filter((f) => f !== "other-category");
     if (!flags.includes("system") && isWholeSystem(r.title, r.url)) flags.push("system");
     return { ...r, partId: hit?.partId ?? null, flags };
@@ -249,6 +275,51 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
   );
   ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
+}
+
+/**
+ * Newest used listings of any part type, optionally filtered by type and words.
+ * This is also the instant "search our listings" used by the search box.
+ */
+async function handleLatest(env: Env, url: URL) {
+  const type = url.searchParams.get("type");
+  const q = (url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 80);
+  const max = parseFloat(url.searchParams.get("max") ?? "") || 1e9;
+  const all = url.searchParams.get("all") === "1";
+  const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "60", 10) || 60, 200);
+  const offset = parseInt(url.searchParams.get("offset") ?? "0", 10) || 0;
+  let sql = `SELECT * FROM listings WHERE kind = 'used' AND price <= ?1`;
+  const binds: unknown[] = [max];
+  if (!all) sql += ` AND flags = ''`;
+  if (type) {
+    binds.push(type);
+    sql += ` AND category = ?${binds.length}`;
+  }
+  for (const tok of q.split(/\s+/).filter(Boolean).slice(0, 6)) {
+    binds.push(`%${tok}%`);
+    sql += ` AND lower(title) LIKE ?${binds.length}`;
+  }
+  binds.push(limit, offset);
+  const order = url.searchParams.get("sort") === "price" ? "price ASC" : "first_seen DESC, id DESC";
+  sql += ` ORDER BY ${order} LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`;
+  const [{ results }, stats] = await Promise.all([env.DB.prepare(sql).bind(...binds).all<ListingRow>(), statsByPart(env.DB)]);
+  return json(
+    {
+      items: results.map((r) => {
+        const s = r.part_id ? stats.get(r.part_id) : undefined;
+        return {
+          ...publicListing(r),
+          category: r.category,
+          partName: partById(r.part_id ?? "")?.name ?? null,
+          newMin: s?.newMin ?? null,
+          usedMedian: s?.usedMedian ?? null,
+          vsNewPct: s?.newMin ? Math.round((1 - r.price / s.newMin) * 100) : null,
+          vsMedianPct: s?.usedMedian ? Math.round((1 - r.price / s.usedMedian) * 100) : null,
+        };
+      }),
+    },
+    { maxAge: 120 },
+  );
 }
 
 function handleBuild(url: URL) {
@@ -277,6 +348,7 @@ export default {
           {
             gpus: GPUS.map(({ id, name, brand, score, vram }) => ({ id, name, brand, score, vram })),
             cpus: CPUS.map(({ id, name, brand, score, socket }) => ({ id, name, brand, score, socket })),
+            specs: SPEC_PARTS.map(({ id, name, category, type, gb }) => ({ id, name, category, type, gb })),
             games: GAMES.map(({ id, name, genre }) => ({ id, name, genre })),
           },
           { maxAge: 3600 },
@@ -284,6 +356,7 @@ export default {
       if (p === "/api/parts") return await handleParts(env, url);
       if (p.startsWith("/api/part/")) return await handlePart(env, decodeURIComponent(p.slice(10)), url);
       if (p === "/api/deals") return await handleDeals(env, url);
+      if (p === "/api/latest") return await handleLatest(env, url);
       if (p === "/api/live") return await handleLive(url, ctx);
       if (p === "/api/build") return handleBuild(url);
       if (p === "/api/status") return await handleStatus(env);

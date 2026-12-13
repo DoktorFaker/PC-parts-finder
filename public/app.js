@@ -33,6 +33,9 @@ async function api(path) {
 let catalog = null;
 const getCatalog = async () => (catalog ??= await api("/api/catalog"));
 
+const TRACKED = ["gpu", "cpu", "ram", "ssd", "hdd"];
+const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "other"];
+const SPEC = ["ram", "ssd", "hdd"];
 const SOURCE_NAMES = { skelbiu: "skelbiu.lt", varle: "varle.lt", skytech: "skytech.lt" };
 const pct = (n) => (n == null ? "" : n > 0 ? `−${n}%` : n < 0 ? `+${-n}%` : "±0%");
 
@@ -72,6 +75,8 @@ async function route() {
   window.scrollTo(0, 0);
   try {
     if (!parts.length || parts[0] === "deals") return await pageDeals(q);
+    if (parts[0] === "latest") return await pageLatest(q);
+    if (parts[0] === "prices") return await pageParts(parts[1] || "gpu", q);
     if (parts[0] === "gpus") return await pageParts("gpu", q);
     if (parts[0] === "cpus") return await pageParts("cpu", q);
     if (parts[0] === "part" && parts[1]) return await pagePart(parts[1], q);
@@ -96,8 +101,8 @@ async function pageDeals(q) {
   app.innerHTML = `
     <section class="hero"><h1>${t("tagline")}</h1></section>
     <form class="filters" id="f">
-      <div class="seg">${["", "gpu", "cpu"]
-        .map((c) => `<button type="button" data-cat="${c}" class="${c === cat ? "on" : ""}">${t(c || "all")}</button>`)
+      <div class="chips-row">${["", ...TRACKED]
+        .map((c) => `<button type="button" data-cat="${c}" class="chip-btn ${c === cat ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
         .join("")}</div>
       <label>${t("maxPrice")}<input id="max" type="number" inputmode="numeric" min="0" step="10" value="${esc(max)}"></label>
       <label>${t("city")}${selectHtml("city", [["", t("anyCity")], ...cities.map((c) => [c, c])], city)}</label>
@@ -124,17 +129,19 @@ async function pageDeals(q) {
 }
 
 function dealCard(d) {
+  const label = d.partName || t("type_" + (d.category || "other"));
+  const link = d.partId ? `#/part/${esc(d.partId)}` : null;
   return `<article class="card deal">
     ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}
     <div class="body">
-      <a class="part" href="#/part/${esc(d.partId)}">${esc(d.partName)}</a>
+      ${link ? `<a class="part" href="${link}">${esc(label)}</a>` : `<span class="part muted">${esc(label)}</span>`}
       <h3>${esc(d.title)}</h3>
       <div class="price">${eur(d.price)}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
       <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}</div>
       <div class="actions"><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${t("open")} ↗</a>
-        <a class="btn ghost" href="#/part/${esc(d.partId)}">${t("details")}</a></div>
+        ${link ? `<a class="btn ghost" href="${link}">${t("details")}</a>` : ""}</div>
     </div></article>`;
 }
 
@@ -152,46 +159,81 @@ async function statusLine() {
 
 async function pageParts(cat, q) {
   loading();
-  const sort = q.get("sort") || "value";
+  if (!TRACKED.includes(cat)) cat = "gpu";
+  const spec = SPEC.includes(cat);
+  const sort = q.get("sort") || (spec ? "price" : "value");
   const { parts } = await api(`/api/parts?cat=${cat}`);
   const key = {
     value: (p) => -(p.value ?? -1),
     price: (p) => p.usedMin ?? p.newMin ?? 1e9,
     score: (p) => -p.score,
     saving: (p) => -(p.savingPct ?? -999),
-  }[sort];
+  }[sort] || ((p) => 0);
   const sorted = [...parts].sort((a, b) => key(a) - key(b));
+  const perGb = (n) => (n == null ? "—" : `${n.toLocaleString(locale(), { maximumFractionDigits: 3 })} €`);
+  const head = spec
+    ? `<th></th><th class="num">${t("usedFrom")}</th><th class="num">${t("perGb")}</th><th class="num">${t("newFrom")}</th><th class="num">${t("saving")}</th>`
+    : `<th></th><th class="num">${t("perf")}</th><th class="num">${t("usedFrom")}</th><th class="num">${t("newFrom")}</th><th class="num">${t("saving")}</th><th class="num">${t("value")}</th>`;
+  const row = (p) =>
+    spec
+      ? `<td><a href="#/part/${p.id}">${esc(p.name)}</a><small>${p.usedCount ? `${p.usedCount} ${t("offers")}` : ""}</small></td>
+         <td class="num strong">${eur(p.usedMin)}</td><td class="num">${perGb(p.usedPerGb)}</td>
+         <td class="num">${eur(p.newMin)}</td>
+         <td class="num">${p.savingPct != null ? pct(p.savingPct) : "—"}</td>`
+      : `<td><a href="#/part/${p.id}">${esc(p.name)}</a>
+          <small>${cat === "gpu" ? `${p.vram} GB · ${p.goodFor ? `${t("goodFor")} ${p.goodFor}` : t("goodForNone")}` : `${p.socket} · ${p.cores}/${p.threads}`}
+          ${p.usedCount ? ` · ${p.usedCount} ${t("offers")}` : ""}</small></td>
+         <td class="num"><span class="bar" style="--w:${Math.min(100, (p.score / (cat === "gpu" ? 520 : 172)) * 100)}%"></span>${p.score}</td>
+         <td class="num strong">${eur(p.usedMin)}</td><td class="num">${eur(p.newMin)}</td>
+         <td class="num">${p.savingPct != null ? pct(p.savingPct) : "—"}</td><td class="num">${p.value ?? "—"}</td>`;
+  const sorts = spec
+    ? [["price", t("sortPrice")], ["saving", t("sortSaving")]]
+    : [["value", t("sortValue")], ["price", t("sortPrice")], ["score", t("sortScore")], ["saving", t("sortSaving")]];
   app.innerHTML = `
-    <h1>${t(cat === "gpu" ? "navGpus" : "navCpus")}</h1>
-    <form class="filters"><label>${t("sortBy")}${selectHtml(
-      "sort",
-      [
-        ["value", t("sortValue")],
-        ["price", t("sortPrice")],
-        ["score", t("sortScore")],
-        ["saving", t("sortSaving")],
-      ],
-      sort,
-    )}</label></form>
-    <p class="hint">${t("perf")}: ${t(cat === "gpu" ? "perfHelpGpu" : "perfHelpCpu")} ${t("value")}: ${t("valueHelp")}</p>
-    <div class="table-wrap"><table class="parts">
-      <thead><tr><th></th><th class="num">${t("perf")}</th><th class="num">${t("usedFrom")}</th><th class="num">${t(
-        "newFrom",
-      )}</th><th class="num">${t("saving")}</th><th class="num">${t("value")}</th></tr></thead>
-      <tbody>${sorted
-        .map(
-          (p) => `<tr onclick="location.hash='#/part/${p.id}'">
-          <td><a href="#/part/${p.id}">${esc(p.name)}</a>
-            <small>${cat === "gpu" ? `${p.vram} GB · ${p.goodFor ? `${t("goodFor")} ${p.goodFor}` : t("goodForNone")}` : `${p.socket} · ${p.cores}/${p.threads}`}
-            ${p.usedCount ? ` · ${p.usedCount} ${t("offers")}` : ""}</small></td>
-          <td class="num"><span class="bar" style="--w:${Math.min(100, (p.score / (cat === "gpu" ? 520 : 172)) * 100)}%"></span>${p.score}</td>
-          <td class="num strong">${eur(p.usedMin)}</td>
-          <td class="num">${eur(p.newMin)}</td>
-          <td class="num">${p.savingPct != null ? pct(p.savingPct) : "—"}</td>
-          <td class="num">${p.value ?? "—"}</td></tr>`,
-        )
-        .join("")}</tbody></table></div>`;
-  $("#sort").onchange = () => go(`/${cat}s`, { sort: $("#sort").value });
+    <h1>${t("navPrices")}</h1>
+    <div class="chips-row">${TRACKED.map((c) => `<a class="chip-btn ${c === cat ? "on" : ""}" href="#/prices/${c}">${t("type_" + c)}</a>`).join("")}</div>
+    <form class="filters"><label>${t("sortBy")}${selectHtml("sort", sorts, sort)}</label></form>
+    <p class="hint">${spec ? t("specHelp") : `${t("perf")}: ${t(cat === "gpu" ? "perfHelpGpu" : "perfHelpCpu")} ${t("value")}: ${t("valueHelp")}`}</p>
+    <div class="table-wrap"><table class="parts"><thead><tr>${head}</tr></thead>
+      <tbody>${sorted.map((p) => `<tr onclick="location.hash='#/part/${p.id}'">${row(p)}</tr>`).join("")}</tbody></table></div>`;
+  $("#sort").onchange = () => go(`/prices/${cat}`, { sort: $("#sort").value });
+}
+
+async function pageLatest(q) {
+  loading();
+  const type = q.get("type") || "";
+  const text = q.get("q") || "";
+  const max = q.get("max") || "";
+  const limit = 60;
+  const params = new URLSearchParams({ limit, ...(type && { type }), ...(text && { q: text }), ...(max && { max }) });
+  const { items } = await api(`/api/latest?${params}`);
+  app.innerHTML = `
+    <h1>${t("latestTitle")}</h1>
+    <p class="hint">${t("latestIntro")}</p>
+    <div class="chips-row">${["", ...ALL_TYPES]
+      .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
+      .join("")}</div>
+    <form class="filters" id="lf">
+      <label>${t("filterWords")}<input id="lq" type="search" value="${esc(text)}" placeholder="${esc(t("searchPlaceholder"))}"></label>
+      <label>${t("maxPrice")}<input id="max" type="number" inputmode="numeric" min="0" step="10" value="${esc(max)}"></label>
+    </form>
+    <div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>
+    ${items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
+    ${await statusLine()}`;
+  const update = (patch = {}) => go("/latest", { type, q: $("#lq").value.trim(), max: $("#max").value, ...patch });
+  app.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => update({ type: b.dataset.type })));
+  $("#lf").onsubmit = (e) => (e.preventDefault(), update());
+  $("#lq").onchange = () => update();
+  $("#max").onchange = () => update();
+  let offset = limit;
+  if ($("#more"))
+    $("#more").onclick = async () => {
+      params.set("offset", offset);
+      const r = await api(`/api/latest?${params}`);
+      $("#lc").insertAdjacentHTML("beforeend", r.items.map(dealCard).join(""));
+      offset += limit;
+      if (r.items.length < limit) $("#more").remove();
+    };
 }
 
 function listingRow(l, partPrice) {
@@ -213,11 +255,20 @@ async function pagePart(id, q) {
   const [data, cat] = await Promise.all([api(`/api/part/${id}?cpu=${cpu}&preset=${preset}`), getCatalog()]);
   const p = data.part;
   const isGpu = p.category === "gpu";
+  const isSpec = SPEC.includes(p.category);
   const used = data.used.filter((l) => showFlagged || !l.flags.length);
   const fresh = data.new.filter((l) => !l.flags.length || showFlagged);
   const hiddenCount = data.used.length + data.new.length - used.length - fresh.length;
 
-  const specs = isGpu
+  const perGb = (n) => (n == null ? "—" : `${n.toLocaleString(locale(), { maximumFractionDigits: 3 })} €/GB`);
+  const specs = isSpec
+    ? [
+        [t("typeLabel"), esc(p.type)],
+        [t("capacity"), p.gb >= 1000 ? `${p.gb / 1000} TB` : `${p.gb} GB`],
+        [t("usedFrom"), perGb(p.usedPerGb)],
+        [t("newFrom"), perGb(p.newPerGb)],
+      ]
+    : isGpu
     ? [
         [t("perf"), `${p.score} <small>(${t("perfHelpGpu")})</small>`],
         [t("vram"), `${p.vram} GB`],
@@ -236,7 +287,7 @@ async function pagePart(id, q) {
       ];
 
   app.innerHTML = `
-    <a class="back" href="#/${isGpu ? "gpus" : "cpus"}">← ${t(isGpu ? "navGpus" : "navCpus")}</a>
+    <a class="back" href="#/prices/${p.category}">← ${t("type_" + p.category)}</a>
     <h1>${esc(p.name)}</h1>
     <div class="summary">
       <div><span>${t("usedFrom")}</span><strong>${eur(p.usedMin)}</strong></div>
@@ -245,7 +296,7 @@ async function pagePart(id, q) {
       <div><span>${t("saving")}</span><strong>${p.savingPct != null ? pct(p.savingPct) : "—"}</strong></div>
     </div>
     ${isGpu ? `<p class="goodfor">${t("goodFor")}: <strong>${p.goodFor ?? t("goodForNone")}</strong></p>` : ""}
-    <details class="specs"><summary>${t("specs")}</summary><dl>${specs
+    <details class="specs" ${isSpec ? "open" : ""}><summary>${t("specs")}</summary><dl>${specs
       .map(([a, b]) => (b ? `<dt>${a}</dt><dd>${b}</dd>` : ""))
       .join("")}</dl></details>
 
@@ -259,7 +310,7 @@ async function pagePart(id, q) {
     ${fresh.length ? `<ul class="listings">${fresh.map((l) => listingRow(l)).join("")}</ul>` : `<p class="empty">${t("noOffers")}</p>`}
 
     ${isGpu ? fpsSection(data.fps, cat, cpu, preset) : ""}
-    ${await adviceSection(data.build, isGpu)}`;
+    ${data.build ? await adviceSection(data.build, isGpu) : ""}`;
 
   const update = () => go(`/part/${id}`, { cpu: $("#cpu")?.value, preset: $("#preset")?.value });
   if ($("#cpu")) $("#cpu").onchange = update;
@@ -320,9 +371,18 @@ async function adviceSection(b, isGpu) {
       )
       .join("");
   }
+  let ram = "";
+  if (b.memory) {
+    const { parts } = await api(`/api/parts?cat=ram`);
+    ram = parts
+      .filter((x) => b.memory.includes(x.type) && x.gb >= 16 && x.gb <= 32)
+      .map((x) => `<a class="chip" href="#/part/${x.id}">${esc(x.name)} <b>${eur(x.usedMin ?? x.newMin)}</b></a>`)
+      .join("");
+  }
   return `<h2>${t("pairWith")}</h2>
     <p class="hint">${t(isGpu ? "pairCpus" : "pairGpus")}</p>
     <div class="chips">${cards}</div>
+    ${ram ? `<p class="hint">${t("pairRam")}</p><div class="chips">${ram}</div>` : ""}
     <dl class="advice">
       ${b.psu ? `<dt>${t("psu")}</dt><dd>${b.psu} W</dd>` : ""}
       ${b.chipsets ? `<dt>${t("motherboard")}</dt><dd>${b.socket}: ${b.chipsets.join(", ")}</dd>` : ""}
@@ -393,25 +453,40 @@ async function pageSearch(q) {
   app.innerHTML = `
     <h1>${t("searchTitle")}</h1>
     <p class="hint">${t("searchIntro")}</p>
-    <form class="search" id="sf"><input id="q" type="search" placeholder="${esc(t("searchPlaceholder"))}" value="${esc(query)}" autofocus>
+    <form class="search" id="sf"><input id="q" type="search" placeholder="${esc(t("searchPlaceholder"))}" value="${esc(query)}" ${query ? "" : "autofocus"}>
       <button class="btn">${t("searchBtn")}</button></form>
-    <div id="res"></div>`;
+    <div class="chips-row">${["RTX 3060", "RX 6600", "Ryzen 5 5600", "DDR4 16GB", "NVMe 1TB", "B550", "750W", "Korpusas"]
+      .map((x) => `<a class="chip-btn" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`)
+      .join("")}</div>
+    <div id="mine"></div><div id="res"></div>`;
   $("#sf").onsubmit = (e) => {
     e.preventDefault();
     go("/search", { q: $("#q").value.trim() });
   };
   if (!query) return;
-  $("#res").innerHTML = `<div class="loading">${t("loading")}</div>`;
+  $("#hq").value = query;
+  // 1) instant: what we already collected  2) live: ask the sites right now
+  $("#mine").innerHTML = `<div class="loading">${t("loading")}</div>`;
+  $("#res").innerHTML = `<h2>${t("liveResults")}</h2><div class="loading">${t("loading")}</div>`;
+  api(`/api/latest?q=${encodeURIComponent(query)}&limit=24&sort=price`)
+    .then(({ items }) => {
+      $("#mine").innerHTML = items.length
+        ? `<h2>${t("savedResults")} <small>(${items.length})</small></h2><div class="cards">${items.map(dealCard).join("")}</div>`
+        : "";
+    })
+    .catch(() => ($("#mine").innerHTML = ""));
   try {
     const r = await api(`/api/live?q=${encodeURIComponent(query)}`);
     const used = r.used.filter((l) => !l.flags.length);
-    const newMin = r.new.length ? Math.min(...r.new.map((l) => l.price)) : null;
+    const fresh = r.new.filter((l) => !l.flags.length);
+    const newMin = fresh.length ? Math.min(...fresh.map((l) => l.price)) : null;
     $("#res").innerHTML = `
+      <h2>${t("liveResults")}</h2>
       ${r.errors.length ? `<p class="note">⚠️ ${t("sourceErrors")}: ${esc(r.errors.join("; "))}</p>` : ""}
-      <h2>${t("usedOffers")} <small>(${used.length})</small></h2>
+      <h3>${t("usedOffers")} <small>(${used.length})</small></h3>
       ${used.length ? `<ul class="listings">${used.map((l) => listingRow(l, newMin)).join("")}</ul>` : `<p class="empty">${t("noOffers")}</p>`}
-      <h2>${t("newOffers")} <small>(${r.new.length})</small></h2>
-      ${r.new.length ? `<ul class="listings">${r.new.map((l) => listingRow(l)).join("")}</ul>` : `<p class="empty">${t("noOffers")}</p>`}`;
+      <h3>${t("newOffers")} <small>(${fresh.length})</small></h3>
+      ${fresh.length ? `<ul class="listings">${fresh.map((l) => listingRow(l)).join("")}</ul>` : `<p class="empty">${t("noOffers")}</p>`}`;
   } catch (e) {
     $("#res").innerHTML = `<div class="error">${t("error")}: ${esc(e.message)}</div>`;
   }
@@ -423,8 +498,8 @@ function renderShell() {
   document.title = `${t("appName")} — ${t("tagline")}`;
   $("#nav").innerHTML = [
     ["deals", "#/deals", t("navDeals"), "🏷️"],
-    ["gpus", "#/gpus", t("navGpus"), "🎮"],
-    ["cpus", "#/cpus", t("navCpus"), "🧠"],
+    ["latest", "#/latest", t("navLatest"), "🆕"],
+    ["prices", "#/prices/gpu", t("navPrices"), "📊"],
     ["build", "#/build", t("navBuild"), "🧩"],
     ["search", "#/search", t("navSearch"), "🔎"],
   ]
@@ -441,6 +516,12 @@ function renderShell() {
       }),
   );
   $("#footer").textContent = t("disclaimer");
+  $("#hq").placeholder = t("searchPlaceholder");
+  $("#hs").onsubmit = (e) => {
+    e.preventDefault();
+    const v = $("#hq").value.trim();
+    if (v) go("/search", { q: v });
+  };
 }
 
 window.addEventListener("hashchange", route);
