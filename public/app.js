@@ -2,7 +2,8 @@ import { STRINGS } from "./i18n.js";
 
 // ---------- state & helpers ----------
 const LANGS = Object.keys(STRINGS);
-let lang = localStorage.getItem("lang") || (navigator.language?.toLowerCase().startsWith("pl") ? "pl" : "en");
+const navLang = navigator.language?.toLowerCase() || "";
+let lang = localStorage.getItem("lang") || (navLang.startsWith("pl") ? "pl" : navLang.startsWith("lt") ? "lt" : "en");
 if (!LANGS.includes(lang)) lang = "en";
 
 const t = (k, vars = {}) => {
@@ -10,7 +11,7 @@ const t = (k, vars = {}) => {
   for (const [a, b] of Object.entries(vars)) s = s.replace(`{${a}}`, b);
   return s;
 };
-const locale = () => (lang === "pl" ? "pl-PL" : "en-IE");
+const locale = () => ({ pl: "pl-PL", lt: "lt-LT" })[lang] || "en-IE";
 const eur = (n) =>
   n == null ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -170,7 +171,7 @@ async function statusLine() {
     if (!s.lastRun) return "";
     const mins = Math.round((Date.now() / 1000 - s.lastRun.at) / 60);
     const ago = mins < 60 ? `${mins} min` : `${Math.round(mins / 60)} h`;
-    return `<p class="status">${t("lastUpdate")}: ${ago} ${t("ago")}</p>`;
+    return `<p class="status">${t("lastUpdate")}: ${t("agoFmt", { n: ago })}</p>`;
   } catch {
     return "";
   }
@@ -327,7 +328,7 @@ async function showUpdated() {
     const at = Math.max(r.lastRefresh || 0, r.lastRun?.at || 0);
     if (!at || !$("#upd")) return;
     const mins = Math.max(0, Math.round((Date.now() / 1000 - at) / 60));
-    $("#upd").textContent = `${t("lastUpdate")}: ${mins < 1 ? t("justNow") : mins < 60 ? `${mins} min ${t("ago")}` : `${Math.round(mins / 60)} h ${t("ago")}`}`;
+    $("#upd").textContent = `${t("lastUpdate")}: ${mins < 1 ? t("justNow") : mins < 60 ? t("agoFmt", { n: `${mins} min` }) : t("agoFmt", { n: `${Math.round(mins / 60)} h` })}`;
   } catch {}
 }
 

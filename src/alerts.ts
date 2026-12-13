@@ -124,13 +124,23 @@ const T = {
     manage: "Zarządzaj alertami lub je usuń",
     any: "dowolna część",
   },
+  lt: {
+    confirmSubject: "Patvirtinkite LT PC Deals pranešimą",
+    confirmBody: "Paspauskite, kad pradėtumėte gauti laiškus apie šį pranešimą:",
+    confirmBtn: "Patvirtinti pranešimą",
+    ignore: "Jei to neprašėte, nekreipkite dėmesio į šį laišką.",
+    matchSubject: (n: number, what: string) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "naujas pasiūlymas" : "nauji pasiūlymai"}: ${what}`,
+    manage: "Tvarkyti arba ištrinti pranešimus",
+    any: "bet kokia dalis",
+  },
 };
+const langOf = (l: string | null | undefined): keyof typeof T => (l === "pl" || l === "lt" ? l : "en");
 
 const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export function describeAlert(a: Pick<AlertRow, "q" | "type" | "part_id" | "min_price" | "max_price" | "city" | "lang">): string {
-  const t = T[a.lang === "pl" ? "pl" : "en"];
+  const t = T[langOf(a.lang)];
   const parts: string[] = [];
   const part = a.part_id ? anyPart(a.part_id) : null;
   if (part) parts.push(part.name);
@@ -145,7 +155,7 @@ export function describeAlert(a: Pick<AlertRow, "q" | "type" | "part_id" | "min_
 }
 
 export function matchEmailHtml(a: AlertRow, rows: MatchRow[]): string {
-  const t = T[a.lang === "pl" ? "pl" : "en"];
+  const t = T[langOf(a.lang)];
   const items = rows
     .map((r) => {
       const offer = r.id.startsWith("skelbiu:") ? `${a.origin}/#/offer/${encodeURIComponent(r.id)}` : r.url;
@@ -207,7 +217,7 @@ export async function createAlert(env: Env, input: AlertInput, origin: string) {
       .run();
   }
   const tok = token();
-  const lang = input.lang === "pl" ? "pl" : "en";
+  const lang = langOf(input.lang);
   const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
   const partId = input.partId && anyPart(input.partId) ? input.partId : null;
   await env.DB.prepare(
@@ -290,7 +300,7 @@ export async function checkAlerts(env: Env, now: number) {
     }
     if (sent >= MAX_SENDS_PER_RUN) continue; // next run
     try {
-      const t = T[a.lang === "pl" ? "pl" : "en"];
+      const t = T[langOf(a.lang)];
       await sendEmail(env, a.email, t.matchSubject(rows.length, describeAlert(a)), matchEmailHtml(a, rows));
       sent++;
       updates.push(env.DB.prepare(`UPDATE alerts SET last_checked = ?1, last_sent = ?1 WHERE id = ?2`).bind(now, a.id));
