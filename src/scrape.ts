@@ -128,6 +128,25 @@ export function median(xs: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+// Tables are created on first use, so a fresh D1 database needs no manual setup.
+// Keep in sync with schema.sql.
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS listings (id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
+    part_id TEXT, title TEXT NOT NULL, price REAL NOT NULL, city TEXT, url TEXT NOT NULL, image TEXT, posted TEXT,
+    in_stock INTEGER NOT NULL DEFAULT 1, flags TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_part ON listings(part_id, kind, price)`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen)`,
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+];
+let schemaReady: Promise<unknown> | null = null;
+export function ensureSchema(db: D1Database) {
+  schemaReady ??= db.batch(SCHEMA.map((q) => db.prepare(q))).catch((e) => {
+    schemaReady = null;
+    throw e;
+  });
+  return schemaReady;
+}
+
 async function getMeta(db: D1Database, key: string): Promise<string | null> {
   const row = await db.prepare(`SELECT value FROM meta WHERE key = ?1`).bind(key).first<{ value: string }>();
   return row?.value ?? null;
@@ -142,6 +161,7 @@ async function setMeta(db: D1Database, key: string, value: string) {
 
 /** Scrape the next batch of parts (rotating through all of them over several runs). */
 export async function runBatch(env: Env, size?: number) {
+  await ensureSchema(env.DB);
   const jobs = allJobs();
   const n = size ?? Math.max(1, parseInt(env.SCRAPE_BATCH_SIZE ?? "12", 10));
   const cursor = parseInt((await getMeta(env.DB, "cursor")) ?? "0", 10) % jobs.length;

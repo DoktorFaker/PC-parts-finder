@@ -71,14 +71,13 @@ npm test
 ```bash
 npx wrangler login
 npx wrangler d1 create lt-pc-deals          # copy the database_id into wrangler.toml
-npm run db:init:remote
 npx wrangler secret put ADMIN_TOKEN         # any long random string
 npm run deploy
 # fill the database right away instead of waiting for the cron:
 curl -X POST -H "Authorization: Bearer <ADMIN_TOKEN>" "https://<your-worker>.workers.dev/api/admin/scrape?size=10"
 ```
 
-Don't load the demo seed into the remote database.
+The Worker creates its tables on first use. Don't load the demo seed into the remote database.
 
 ## Known limits / next steps
 

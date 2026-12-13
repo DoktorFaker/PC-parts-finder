@@ -3,7 +3,7 @@ import { CPUS, CPU_BY_ID, type Cpu } from "./data/cpus";
 import { GAMES } from "./data/games";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
-import { classify, getMeta, median, partById, runBatch, type Env } from "./scrape";
+import { classify, ensureSchema, getMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
@@ -264,6 +264,7 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     try {
+      if (p.startsWith("/api/")) await ensureSchema(env.DB);
       if (p === "/api/catalog")
         return json(
           {
