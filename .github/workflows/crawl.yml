@@ -1,0 +1,29 @@
+# Reads skelbiu.lt (PC parts + consoles) and kaina24.lt / kainos.lt prices on GitHub's
+# servers and sends the offers to the site. Needed because these sites answer HTTP 403
+# to Cloudflare Workers. Setup: repository secret ADMIN_TOKEN = the Worker's ADMIN_TOKEN.
+name: Crawl offers
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 minutes (GitHub may start it a few minutes late)
+  workflow_dispatch: {}       # "Run workflow" button
+
+concurrency:
+  group: crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/crawl.ts
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://pc-parts-finder.22piter1.workers.dev' }}

@@ -18,6 +18,8 @@ export interface Env {
   SCRAPE_BATCH_SIZE?: string;
   DEEP_PAGES_PER_RUN?: string;
   CONSOLE_PAGES_PER_RUN?: string;
+  /** "0": the Worker doesn't read skelbiu / shops itself (they block Cloudflare); a GitHub job sends offers instead. */
+  SCRAPE_FROM_WORKER?: string;
   ADMIN_TOKEN?: string;
   /** Email alerts: a Resend API key (secret), or a Cloudflare send_email binding. */
   RESEND_API_KEY?: string;
@@ -244,7 +246,7 @@ export function classifyAny(raw: RawListing): Classified {
 }
 
 /** Save listings found by crawling the skelbiu category (type detected from the title). */
-async function saveCrawled(db: D1Database, items: Classified[], now: number) {
+export async function saveCrawled(db: D1Database, items: Classified[], now: number) {
   const upsert = db.prepare(
     `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details, posted_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13, ?14, ?15)
@@ -334,6 +336,7 @@ export async function crawlConsoles(db: D1Database, deepPages: number, now: numb
 /** Second cron: consoles crawl in its own invocation (own request / CPU / D1 budget). */
 export async function runConsoles(env: Env) {
   await ensureSchema(env.DB);
+  if (env.SCRAPE_FROM_WORKER === "0") return { at: Math.floor(Date.now() / 1000), error: "skipped: offers come from the GitHub job" };
   const now = Math.floor(Date.now() / 1000);
   let result: { at: number; saved?: number; nextPage?: number; error?: string };
   const pause = await blockedUntil(env.DB, "skelbiu");
@@ -371,6 +374,10 @@ export async function noteBlock(db: D1Database, key: "skelbiu" | "shops", now: n
 
 export async function runBatch(env: Env, size?: number) {
   await ensureSchema(env.DB);
+  if (env.SCRAPE_FROM_WORKER === "0" && size === undefined) {
+    await pruneOld(env.DB, Math.floor(Date.now() / 1000));
+    return { parts: [] as string[], saved: 0, errors: ["skipped: offers come from the GitHub job"] };
+  }
   const jobs = allJobs();
   const n = size ?? Math.max(1, parseInt(env.SCRAPE_BATCH_SIZE ?? "12", 10));
   const cursor = parseInt((await getMeta(env.DB, "cursor")) ?? "0", 10) % jobs.length;

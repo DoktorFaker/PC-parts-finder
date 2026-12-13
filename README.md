@@ -102,6 +102,23 @@ curl -X POST -H "Authorization: Bearer <ADMIN_TOKEN>" "https://<your-worker>.wor
 
 The Worker creates its tables on first use. Don't load the demo seed into the remote database.
 
+## Crawling from GitHub Actions
+
+skelbiu.lt, kaina24.lt and kainos.lt answer HTTP 403 to requests from Cloudflare Workers. So
+`SCRAPE_FROM_WORKER = "0"` and a GitHub Actions job (`.github/workflows/crawl.yml`, every 30 min)
+runs `scripts/crawl.ts` instead. Each run reads:
+
+- the newest 3 pages plus the next 25 pages of the skelbiu PC parts category;
+- the newest 3 pages plus the next 20 pages of the skelbiu consoles section;
+- kaina24/kainos prices for the next 20 parts.
+
+It pauses ~1 s between pages and posts each page to `POST /api/admin/ingest`
+(`Authorization: Bearer <ADMIN_TOKEN>`). Classification stays in the Worker. Cursors are stored in the
+site's database (`GET /api/admin/state`). The Worker cron still checks email alerts and prunes old offers.
+
+Setup: put the same random string in the Worker secret `ADMIN_TOKEN` and in the GitHub repository
+secret `ADMIN_TOKEN`. Optionally set the repository variable `SITE_URL` if the Worker URL changes.
+
 ## Consoles and offer age
 
 Besides PC parts, the cron also reads skelbiu's consoles section

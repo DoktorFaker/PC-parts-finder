@@ -24,6 +24,10 @@ database_id = "c73736b5-5626-4066-bbba-4757896d7f1c"
 crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
 
 [vars]
+# skelbiu.lt, kaina24.lt and kainos.lt answer HTTP 403 to Cloudflare Workers, so offers are read
+# by the GitHub Actions job (.github/workflows/crawl.yml) and posted to /api/admin/ingest.
+# Set to "1" to let the Worker try reading them itself again.
+SCRAPE_FROM_WORKER = "0"
 SCRAPE_BATCH_SIZE = "7"
 # Extra skelbiu category pages read per run, walking through the whole category.
 DEEP_PAGES_PER_RUN = "3"

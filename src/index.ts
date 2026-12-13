@@ -12,6 +12,7 @@ import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
 import { searchKainos } from "./scrapers/kainos";
 import type { RawListing } from "./scrapers/common";
+import { crawlState, ingest, type IngestBody } from "./ingest";
 import { checkAlerts, confirmAlert, createAlert, deleteAlert, emailConfigured, listAlerts, type AlertInput } from "./alerts";
 
 interface ListingRow {
@@ -368,6 +369,9 @@ async function handleRefresh(env: Env) {
     const last = parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10);
     return json({ refreshedAt: last, saved: 0, skipped: true }, { maxAge: 0 });
   }
+  // Offers come from the GitHub job: Refresh just reloads what it last sent.
+  if (env.SCRAPE_FROM_WORKER === "0")
+    return json({ refreshedAt: parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10), saved: 0, skipped: true }, { maxAge: 0 });
   const pause = await blockedUntil(env.DB, "skelbiu");
   if (now < pause) return json({ refreshedAt: parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10), saved: 0, skipped: true, pausedUntil: pause }, { maxAge: 0 });
   await setMeta(env.DB, "refresh_attempt", String(now));
@@ -529,6 +533,14 @@ export default {
       if (p === "/api/build") return handleBuild(url);
       if (p === "/api/status") return await handleStatus(env);
       if (p === "/api/alerts" || p === "/api/alerts/confirm") return await handleAlerts(req, env, url);
+      if (p === "/api/admin/state" || p === "/api/admin/ingest") {
+        if (!env.ADMIN_TOKEN || req.headers.get("authorization") !== `Bearer ${env.ADMIN_TOKEN}`)
+          return json({ error: "unauthorized" }, { status: 401, maxAge: 0 });
+        if (p === "/api/admin/state") return json(await crawlState(env), { maxAge: 0 });
+        if (req.method !== "POST") return json({ error: "POST only" }, { status: 405, maxAge: 0 });
+        const r = await ingest(env, (await req.json()) as IngestBody);
+        return json(r, { status: "error" in r ? 400 : 200, maxAge: 0 });
+      }
       if (p === "/api/admin/scrape" && req.method === "POST") {
         const auth = req.headers.get("authorization");
         if (!env.ADMIN_TOKEN || auth !== `Bearer ${env.ADMIN_TOKEN}`) return json({ error: "unauthorized" }, { status: 401 });
