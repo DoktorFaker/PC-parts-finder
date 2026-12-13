@@ -2,6 +2,8 @@
 export const STRINGS = {
   en: {
     navLatest: "Latest",
+    refresh: "Refresh",
+    justNow: "just now",
     navPrices: "Prices",
     type_gpu: "Graphics cards",
     type_cpu: "Processors",
@@ -133,7 +135,7 @@ export const STRINGS = {
     searchPlaceholder: "Search parts: RTX 3070, DDR4 16GB, 750W…",
     searchBtn: "Search",
     sourceErrors: "Some sources didn't answer",
-    lastUpdate: "Prices updated",
+    lastUpdate: "Updated",
     disclaimer:
       "Offers are collected automatically from public pages of skelbiu.lt, varle.lt and skytech.lt. Always check the offer on the original site. Performance and FPS numbers are estimates.",
     language: "Language",
@@ -142,6 +144,8 @@ export const STRINGS = {
   },
   pl: {
     navLatest: "Nowe",
+    refresh: "Odśwież",
+    justNow: "przed chwilą",
     navPrices: "Ceny",
     type_gpu: "Karty graficzne",
     type_cpu: "Procesory",
@@ -272,7 +276,7 @@ export const STRINGS = {
     searchPlaceholder: "Szukaj części: RTX 3070, DDR4 16GB, 750W…",
     searchBtn: "Szukaj",
     sourceErrors: "Niektóre źródła nie odpowiedziały",
-    lastUpdate: "Ceny zaktualizowane",
+    lastUpdate: "Zaktualizowano",
     disclaimer:
       "Oferty są zbierane automatycznie z publicznych stron skelbiu.lt, varle.lt i skytech.lt. Zawsze sprawdź ofertę na oryginalnej stronie. Wydajność i FPS to szacunki.",
     language: "Język",

@@ -20,7 +20,9 @@ Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketpl
   walking through all ~123 pages about every 4 hours, so listings with odd titles ("Parduodu", "3060ti") are found too.
   When a title doesn't name the model, the description snippet is used. Searches also try joined/split spellings
   ("rtx3060ti" and "rtx 3060 ti"), and the search box looks in descriptions as well as titles.
-- **Latest**: every 15 minutes the newest 2 pages of the skelbiu category (sorted newest first, `orderBy=0`) are read,
+- **Home page = Latest**: a big search box, then the newest offers. Opening the site and the Refresh button
+  read skelbiu's newest listings right away (limited to once a minute). Besides that,
+  every 15 minutes the newest 2 pages of the skelbiu category (sorted newest first, `orderBy=0`) are read,
   and each listing is sorted into a type by its title (`src/lib/categorize.ts`).
 - **Prices**: GPUs and CPUs by model; RAM, SSDs and HDDs grouped by type and size (`src/data/storage.ts`), compared per GB.
 - **Search** (also the box in the header): first shows matching offers already collected, then searches the three sites live.
@@ -60,6 +62,7 @@ A paid source like the HowManyFPS API could replace them later.
 | `GET /api/part/:id?cpu=r5-5600&preset=high` | Offers, FPS table and pairing advice for one part |
 | `GET /api/build?cpu=..&gpu=..&preset=..` | Compatibility, bottleneck, PSU, FPS |
 | `GET /api/latest?type=psu&q=750w&max=100&sort=price` | Newest (or cheapest) used listings of any type |
+| `POST /api/refresh` | Read the newest skelbiu listings now (at most once a minute for everyone) |
 | `GET /api/live?q=ddr4+16gb` | Live search on all sources (cached 30 min) |
 | `GET /api/status` | Last scrape run and counts |
 | `POST /api/admin/scrape?size=10` | Run a scrape batch now (`Authorization: Bearer <ADMIN_TOKEN>`) |

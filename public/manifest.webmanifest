@@ -2,7 +2,7 @@
   "name": "LT PC Deals",
   "short_name": "PC Deals",
   "description": "Cheapest used GPUs and CPUs in Lithuania",
-  "start_url": "/#/deals",
+  "start_url": "/#/latest",
   "display": "standalone",
   "background_color": "#0f1419",
   "theme_color": "#0f1419",

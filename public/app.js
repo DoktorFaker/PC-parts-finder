@@ -71,18 +71,22 @@ function go(path, params) {
 
 async function route() {
   const { parts, q } = parseHash();
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (parts[0] || "deals")));
+  const top = { gpus: "prices", cpus: "prices", part: "prices" }[parts[0]] || parts[0] || "latest";
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === top));
+  document.body.dataset.page = top;
+  if ($("#hq") && parts[0] !== "search") $("#hq").value = "";
   window.scrollTo(0, 0);
   try {
-    if (!parts.length || parts[0] === "deals") return await pageDeals(q);
-    if (parts[0] === "latest") return await pageLatest(q);
+    // The home page is the newest offers.
+    if (!parts.length || parts[0] === "latest") return await pageLatest(q);
+    if (parts[0] === "deals") return await pageDeals(q);
     if (parts[0] === "prices") return await pageParts(parts[1] || "gpu", q);
     if (parts[0] === "gpus") return await pageParts("gpu", q);
     if (parts[0] === "cpus") return await pageParts("cpu", q);
     if (parts[0] === "part" && parts[1]) return await pagePart(parts[1], q);
     if (parts[0] === "build") return await pageBuild(q);
     if (parts[0] === "search") return await pageSearch(q);
-    return await pageDeals(q);
+    return await pageLatest(q);
   } catch (e) {
     showError(e);
   }
@@ -209,8 +213,14 @@ async function pageLatest(q) {
   const params = new URLSearchParams({ limit, ...(type && { type }), ...(text && { q: text }), ...(max && { max }) });
   const { items } = await api(`/api/latest?${params}`);
   app.innerHTML = `
-    <h1>${t("latestTitle")}</h1>
-    <p class="hint">${t("latestIntro")}</p>
+    <form class="bigsearch" id="bs" role="search">
+      <input id="bq" type="search" enterkeyhint="search" placeholder="${esc(t("searchPlaceholder"))}" aria-label="${esc(t("searchBtn"))}">
+      <button class="btn">🔎 ${t("searchBtn")}</button>
+    </form>
+    <div class="latest-head">
+      <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
+      <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
+    </div>
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
       .join("")}</div>
@@ -221,6 +231,15 @@ async function pageLatest(q) {
     <div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>
     ${items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
     ${await statusLine()}`;
+  $("#bs").onsubmit = (e) => {
+    e.preventDefault();
+    const v = $("#bq").value.trim();
+    if (v) go("/search", { q: v });
+  };
+  $("#refresh").onclick = () => refreshLatest(true);
+  showUpdated();
+  // Opening the site checks skelbiu for new offers once per visit.
+  if (!refreshedThisVisit) refreshLatest(false);
   const update = (patch = {}) => go("/latest", { type, q: $("#lq").value.trim(), max: $("#max").value, ...patch });
   app.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => update({ type: b.dataset.type })));
   $("#lf").onsubmit = (e) => (e.preventDefault(), update());
@@ -235,6 +254,40 @@ async function pageLatest(q) {
       offset += limit;
       if (r.items.length < limit) $("#more").remove();
     };
+}
+
+let refreshedThisVisit = false;
+
+async function showUpdated() {
+  try {
+    const r = await fetch("/api/status").then((x) => x.json());
+    const at = Math.max(r.lastRefresh || 0, r.lastRun?.at || 0);
+    if (!at || !$("#upd")) return;
+    const mins = Math.max(0, Math.round((Date.now() / 1000 - at) / 60));
+    $("#upd").textContent = `${t("lastUpdate")}: ${mins < 1 ? t("justNow") : mins < 60 ? `${mins} min ${t("ago")}` : `${Math.round(mins / 60)} h ${t("ago")}`}`;
+  } catch {}
+}
+
+/** Ask the server to read skelbiu's newest listings now, then redraw the list. */
+async function refreshLatest(manual) {
+  refreshedThisVisit = true;
+  const btn = $("#refresh");
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add("spinning");
+  }
+  try {
+    const r = await fetch("/api/refresh", { method: "POST" }).then((x) => x.json());
+    for (const k of [...cache.keys()]) if (k.startsWith("/api/latest") || k.startsWith("/api/status")) cache.delete(k);
+    if ((manual || r.saved) && parseHash().parts[0] !== "search" && ["", "latest"].includes(parseHash().parts[0] || "")) await route();
+  } catch {
+    // Offline or the site didn't answer: keep showing what we have.
+  } finally {
+    if ($("#refresh")) {
+      $("#refresh").disabled = false;
+      $("#refresh").classList.remove("spinning");
+    }
+  }
 }
 
 function listingRow(l, partPrice) {
@@ -498,8 +551,8 @@ function renderShell() {
   document.documentElement.lang = lang;
   document.title = `${t("appName")} — ${t("tagline")}`;
   $("#nav").innerHTML = [
-    ["deals", "#/deals", t("navDeals"), "🏷️"],
     ["latest", "#/latest", t("navLatest"), "🆕"],
+    ["deals", "#/deals", t("navDeals"), "🏷️"],
     ["prices", "#/prices/gpu", t("navPrices"), "📊"],
     ["build", "#/build", t("navBuild"), "🧩"],
     ["search", "#/search", t("navSearch"), "🔎"],

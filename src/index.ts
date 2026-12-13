@@ -5,7 +5,7 @@ import { SPEC_PARTS, type SpecPart } from "./data/storage";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem } from "./lib/match";
-import { classify, ensureSchema, getMeta, median, partById, runBatch, type Env } from "./scrape";
+import { classify, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
@@ -330,6 +330,23 @@ async function handleLatest(env: Env, url: URL) {
   );
 }
 
+/**
+ * "Refresh" button: read the newest skelbiu listings right now.
+ * Shared by all visitors and limited to once a minute so skelbiu isn't hammered.
+ */
+async function handleRefresh(env: Env) {
+  const now = Math.floor(Date.now() / 1000);
+  const tried = parseInt((await getMeta(env.DB, "refresh_attempt")) ?? "0", 10);
+  if (now - tried < 60) {
+    const last = parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10);
+    return json({ refreshedAt: last, saved: 0, skipped: true }, { maxAge: 0 });
+  }
+  await setMeta(env.DB, "refresh_attempt", String(now));
+  const saved = await crawlLatest(env.DB, 2, now);
+  await setMeta(env.DB, "last_refresh", String(now));
+  return json({ refreshedAt: now, saved, skipped: false }, { maxAge: 0 });
+}
+
 function handleBuild(url: URL) {
   const cpu = CPU_BY_ID.get(url.searchParams.get("cpu") ?? "") ?? null;
   const gpu = GPU_BY_ID.get(url.searchParams.get("gpu") ?? "") ?? null;
@@ -342,7 +359,11 @@ async function handleStatus(env: Env) {
   const counts = await env.DB
     .prepare(`SELECT source, kind, COUNT(*) AS n FROM listings GROUP BY source, kind`)
     .all<{ source: string; kind: string; n: number }>();
-  return json({ lastRun: last ? JSON.parse(last) : null, counts: counts.results }, { maxAge: 60 });
+  const refreshed = await getMeta(env.DB, "last_refresh");
+  return json(
+    { lastRun: last ? JSON.parse(last) : null, lastRefresh: refreshed ? parseInt(refreshed, 10) : null, counts: counts.results },
+    { maxAge: 0 },
+  );
 }
 
 export default {
@@ -365,6 +386,7 @@ export default {
       if (p.startsWith("/api/part/")) return await handlePart(env, decodeURIComponent(p.slice(10)), url);
       if (p === "/api/deals") return await handleDeals(env, url);
       if (p === "/api/latest") return await handleLatest(env, url);
+      if (p === "/api/refresh" && req.method === "POST") return await handleRefresh(env);
       if (p === "/api/live") return await handleLive(url, ctx);
       if (p === "/api/build") return handleBuild(url);
       if (p === "/api/status") return await handleStatus(env);
