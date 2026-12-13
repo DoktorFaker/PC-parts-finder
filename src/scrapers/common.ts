@@ -1,5 +1,5 @@
 export interface RawListing {
-  source: "skelbiu" | "varle" | "skytech";
+  source: "skelbiu" | "varle" | "skytech" | "kaina24" | "kainos";
   sourceId: string;
   kind: "used" | "new";
   title: string;
@@ -11,6 +11,8 @@ export interface RawListing {
   city?: string;
   posted?: string;
   inStock?: boolean;
+  /** Price-comparison sites: the shop category ("vaizdo plokštės", "kietieji diskai"). */
+  shopCategory?: string;
 }
 
 export const BROWSER_HEADERS: Record<string, string> = {

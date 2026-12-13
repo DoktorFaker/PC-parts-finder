@@ -8,6 +8,8 @@ import { CONSOLE_CATEGORY, PAGE_SIZE, fetchLatestPage, parsePostedAge, searchSke
 import { CONSOLE_BY_ID, classifyConsole } from "./data/consoles";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
+import { searchKaina24 } from "./scrapers/kaina24";
+import { searchKainos } from "./scrapers/kainos";
 import { ALERT_SCHEMA } from "./alerts";
 
 export interface Env {
@@ -53,6 +55,16 @@ const VARLE_PATH: Record<AnyCategory, string> = {
   hdd: "/kietieji-diskai/",
 };
 
+/** kaina24 tag / kainos path words for each kind of part. */
+const SHOP_CATEGORY: Record<AnyCategory, RegExp> = {
+  gpu: /vaizdo plokst/,
+  cpu: /procesori/,
+  ram: /ram atmint|operatyv/,
+  ssd: /^(?!.*isorin).*(m 2 laikmen|m\.2 laikmen|ssd|kietieji diskai|vidines)/,
+  hdd: /^(?!.*isorin).*(kietieji diskai|hdd|vidines)/,
+};
+const ACCESSORY_FOR_PART = /\b(ausintuv\w*|ventiliator\w*|vandens blok\w*|water ?block|cooler|fan|fans|backplate|laikikl\w*|kabel\w*|stovas)\b/;
+
 export function classify(raw: RawListing, category: AnyCategory): Classified {
   const m = category === "gpu" || category === "cpu" ? matchTitle(raw.title, category) : matchSpec(raw.title, category);
   const flags = [...new Set([...m.flags, ...commonFlags(raw.title)])];
@@ -62,14 +74,24 @@ export function classify(raw: RawListing, category: AnyCategory): Classified {
   if (raw.source === "varle" && !flags.includes("other-category")) {
     if (!raw.url.includes(VARLE_PATH[category])) flags.push("other-category");
   }
+  // Price-comparison sites: trust their shop category when they give one.
+  if (raw.shopCategory !== undefined && !flags.includes("other-category") && !SHOP_CATEGORY[category].test(normalize(raw.shopCategory)))
+    flags.push("other-category");
+  // Coolers / water blocks / fans "for RTX 3070" are not the card.
+  if (raw.kind === "new" && (category === "gpu" || category === "cpu") && ACCESSORY_FOR_PART.test(normalize(raw.title)) && !flags.includes("other-category"))
+    flags.push("other-category");
   return { ...raw, category, partId: m.part?.id ?? null, flags };
 }
 
 const SOURCES: Array<{ name: RawListing["source"]; run: (q: string) => Promise<RawListing[]> }> = [
   { name: "skelbiu", run: (q) => searchSkelbiu(q) }, // up to 2 pages
-  { name: "varle", run: searchVarle },
-  { name: "skytech", run: searchSkytech },
+  // varle.lt and skytech.lt answer HTTP 403 to Cloudflare Workers, so new prices come
+  // from two price-comparison sites instead (they list varle, skytech and many more shops).
+  { name: "kaina24", run: searchKaina24 },
+  { name: "kainos", run: searchKainos },
 ];
+/** Kept for reference / local use; blocked from Cloudflare (HTTP 403). */
+export const BLOCKED_SOURCES = { varle: searchVarle, skytech: searchSkytech };
 
 export async function scrapeJob(job: Job) {
   const errors: string[] = [];

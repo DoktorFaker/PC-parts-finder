@@ -5,12 +5,12 @@ import { SPEC_PARTS, type SpecPart } from "./data/storage";
 import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
-import { isWholeSystem } from "./lib/match";
+import { isWholeSystem, normalize } from "./lib/match";
 import { classify, classifyAny, consoleById, crawlConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
-import { searchVarle } from "./scrapers/varle";
-import { searchSkytech } from "./scrapers/skytech";
+import { searchKaina24 } from "./scrapers/kaina24";
+import { searchKainos } from "./scrapers/kainos";
 import type { RawListing } from "./scrapers/common";
 import { checkAlerts, confirmAlert, createAlert, deleteAlert, emailConfigured, listAlerts, type AlertInput } from "./alerts";
 
@@ -256,20 +256,21 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
       return [];
     }
   };
-  const [used, varle, skytech] = await Promise.all([
+  const [used, kaina24, kainos] = await Promise.all([
     safe("skelbiu", searchSkelbiuDeep(q, 3)),
-    safe("varle", searchVarle(q)),
-    safe("skytech", searchSkytech(q)),
+    safe("kaina24", searchKaina24(q)),
+    safe("kainos", searchKainos(q)),
   ]);
   const tag = (r: RawListing) => {
     const g = classify(r, "gpu");
     const hit = (["gpu", "cpu", "ram", "ssd", "hdd"] as const).map((cat) => (cat === "gpu" ? g : classify(r, cat))).find((x) => x.partId) ?? null;
     const flags = (hit ?? g).flags.filter((f) => f !== "other-category");
-    if (!flags.includes("system") && isWholeSystem(r.title, r.url)) flags.push("system");
+    if (!flags.includes("system") && (isWholeSystem(r.title, r.url) || /stacionar|nesiojam|serveri|planset/.test(normalize(r.shopCategory ?? ""))))
+      flags.push("system");
     return { ...r, partId: hit?.partId ?? null, flags };
   };
   // Parts only: complete PCs and laptops are dropped from live results.
-  const all = [...used, ...varle, ...skytech]
+  const all = [...used, ...kaina24, ...kainos]
     .filter((r) => r.price !== null)
     .map(tag)
     .filter((r) => !r.flags.includes("system"));

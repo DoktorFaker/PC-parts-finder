@@ -11,10 +11,14 @@ Works in any browser and can be installed on Android and iPhone ("Add to Home Sc
 | Site | What | How |
 |---|---|---|
 | [skelbiu.lt](https://www.skelbiu.lt) | Used offers, only from [Kompiuterių komponentai → Stacionariems kompiuteriams](https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/) | Mobile search pages (up to 2 pages per part), HTML |
-| [varle.lt](https://www.varle.lt) | New offers | Search pages, product data attributes |
-| [skytech.lt](https://www.skytech.lt) | New offers | Search pages, HTML table |
+| [skelbiu.lt consoles](https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriai/zaidimu-kompiuteriai/) | Used consoles | Category pages, newest first |
+| [kaina24.lt](https://www.kaina24.lt) | New prices (cheapest shop) | Search pages: `.product-item`, shop category tag |
+| [kainos.lt](https://www.kainos.lt) | New prices (many shops) | Search pages: JSON-LD ItemList |
 
-Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketplace** (needs login).
+Not used: **varle.lt** and **skytech.lt** answer HTTP 403 to requests from Cloudflare Workers (their parsers are kept in
+`src/scrapers/`), **pigu.lt** (Cloudflare bot check), **Facebook Marketplace** (needs login).
+kaina24.lt and kainos.lt are also behind Cloudflare; kaina24 showed a "Just a moment" check after ~10 quick searches
+from a normal browser, so if they block Workers too, `/api/status` shows it in `lastRun.errors`.
 
 - **Deep crawl**: besides keyword searches, every run reads 8 more pages of the whole skelbiu category,
   walking through all ~123 pages about every 4 hours, so listings with odd titles ("Parduodu", "3060ti") are found too.
