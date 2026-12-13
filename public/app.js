@@ -237,7 +237,10 @@ async function pageLatest(q) {
     </form>
     <div class="latest-head">
       <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
-      <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
+      <div class="head-btns">
+        <a class="btn" href="#/alerts">🔔 ${t("navAlerts")}</a>
+        <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
+      </div>
     </div>
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
@@ -749,6 +752,7 @@ function renderShell() {
     ["prices", "#/prices/gpu", t("navPrices"), "📊"],
     ["build", "#/build", t("navBuild"), "🧩"],
     ["search", "#/search", t("navSearch"), "🔎"],
+    ["alerts", "#/alerts", t("navAlertsShort"), "🔔"],
   ]
     .map(([r, href, label, icon]) => `<a href="${href}" data-route="${r}"><span>${icon}</span>${label}</a>`)
     .join("");

@@ -1,6 +1,8 @@
 // UI strings. Add a language by adding a key with the same fields.
 export const STRINGS = {
   en: {
+    navAlerts: "Email alerts",
+    navAlertsShort: "Alerts",
     alertThis: "Email me new matches",
     alertsTitle: "Email alerts",
     alertsIntro: "Pick a part, words and a price range. When a matching used offer appears on skelbiu.lt, we email you (checked every 15 minutes, one email per alert with all new matches).",
@@ -186,6 +188,8 @@ export const STRINGS = {
     install: "Install app",
   },
   pl: {
+    navAlerts: "Alerty e-mail",
+    navAlertsShort: "Alerty",
     alertThis: "Powiadom mnie e-mailem",
     alertsTitle: "Alerty e-mail",
     alertsIntro: "Wybierz część, słowa i zakres cen. Gdy na skelbiu.lt pojawi się pasująca używana oferta, wyślemy Ci e-mail (sprawdzamy co 15 minut, jeden e-mail na alert ze wszystkimi nowymi ofertami).",

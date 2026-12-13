@@ -231,3 +231,4 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 .notice.bad { border-color: #e5484d; }
 .alertlist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
 .alertlist li .grow { flex: 1 1 200px; }
+.head-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
