@@ -1,0 +1,89 @@
+# LT PC Deals
+
+Finds the cheapest **used** GPUs and CPUs in Lithuania and compares them with **new** shop prices.
+For every card it estimates FPS in 22 popular games at 1080p / 1440p / 4K, and it advises which
+CPUs, GPUs, motherboards and power supplies fit together. English and Polish, prices in EUR.
+Works in any browser and can be installed on Android and iPhone ("Add to Home Screen").
+
+## Sources
+
+| Site | What | How |
+|---|---|---|
+| [skelbiu.lt](https://www.skelbiu.lt) | Used offers (desktop PC components category) | Mobile search pages, HTML |
+| [varle.lt](https://www.varle.lt) | New offers | Search pages, product data attributes |
+| [skytech.lt](https://www.skytech.lt) | New offers | Search pages, HTML table |
+
+Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketplace** (needs login).
+
+The **Search** tab also does a live search on all three sites for anything else (RAM, motherboards, PSUs, SSDs).
+
+### How listings are cleaned
+
+Each title is matched to a known part (`src/lib/match.ts`): "RTX3060TI" → RTX 3060 Ti, "i5-12400F" → Core i5-12400F.
+Listings are hidden from prices and deals (still visible with "Show hidden offers") when they are:
+buying/swap posts ("Perku", "Ieškau", "Keičiu", "Supirkimas"), whole PCs/laptops, several parts in one post,
+the wrong category, or priced far from the typical used price (under 40% or over 250% of the median).
+
+## Performance data: estimates
+
+There is no free API with game FPS. The numbers here come from built-in tables you can edit:
+
+- `src/data/gpus.ts`: GPU performance index (RTX 3060 = 100), VRAM, power
+- `src/data/cpus.ts`: CPU gaming index (Ryzen 5 5600X = 100), socket, memory type
+- `src/data/games.ts`: per-game FPS reference points
+
+They're rounded from public review averages, and the site labels them as estimates.
+A paid source like the HowManyFPS API could replace them later.
+
+## Stack
+
+- One **Cloudflare Worker** (`src/index.ts`): serves the website from `public/` (Static Assets) plus a JSON API under `/api/*`
+- **D1** (SQLite) database for listings (`schema.sql`)
+- **Cron trigger** every 15 minutes scrapes the next 10 parts, so all ~120 parts refresh about every 3 hours
+  and each run stays under the free plan's 50 outgoing requests
+- Frontend: plain HTML/CSS/JS, no build step, installable PWA
+
+### API
+
+| Endpoint | |
+|---|---|
+| `GET /api/deals?cat=gpu\|cpu&max=300&city=Vilnius&sort=value\|price\|discount\|newest` | Cheapest clean used offers |
+| `GET /api/parts?cat=gpu\|cpu` | Every part with used/new min price, saving, value |
+| `GET /api/part/:id?cpu=r5-5600&preset=high` | Offers, FPS table and pairing advice for one part |
+| `GET /api/build?cpu=..&gpu=..&preset=..` | Compatibility, bottleneck, PSU, FPS |
+| `GET /api/live?q=ddr4+16gb` | Live search on all sources (cached 30 min) |
+| `GET /api/status` | Last scrape run and counts |
+| `POST /api/admin/scrape?size=10` | Run a scrape batch now (`Authorization: Bearer <ADMIN_TOKEN>`) |
+
+## Run locally
+
+```bash
+npm install
+npm run db:init:local
+npx tsx scripts/make-demo-seed.ts   # FAKE demo listings, only for trying the UI
+npm run db:seed:local
+npm run dev                          # http://localhost:8787
+npm test
+```
+
+## Deploy to Cloudflare
+
+```bash
+npx wrangler login
+npx wrangler d1 create lt-pc-deals          # copy the database_id into wrangler.toml
+npm run db:init:remote
+npx wrangler secret put ADMIN_TOKEN         # any long random string
+npm run deploy
+# fill the database right away instead of waiting for the cron:
+curl -X POST -H "Authorization: Bearer <ADMIN_TOKEN>" "https://<your-worker>.workers.dev/api/admin/scrape?size=10"
+```
+
+Don't load the demo seed into the remote database.
+
+## Known limits / next steps
+
+- Shops sometimes block requests from Cloudflare's servers. `GET /api/status` shows per-source errors.
+  If a source is blocked, run the scrapers from a GitHub Action instead and write to D1 through the Cloudflare API.
+- Card memory variants (RTX 3060 8 GB vs 12 GB) are grouped together.
+- More used sources could be added (alio.lt, Vinted for some parts).
+- Parsers depend on each site's HTML; tests in `test/` use saved snippets of each site's markup.
