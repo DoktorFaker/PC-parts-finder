@@ -17,9 +17,9 @@ database_id = "c73736b5-5626-4066-bbba-4757896d7f1c"
 
 # Scrape a small batch of parts every 15 minutes so each run stays under the
 # free-plan limit of 50 outgoing requests
-# (2 newest pages + 8 deep-crawl pages + 5 console pages + 7 parts x up to 4 requests = 43).
+# (2 newest pages + 8 deep-crawl pages + 7 parts x up to 4 requests = 38).
 [triggers]
-# The second cron checks email alerts (5 min after each scrape); keep it equal to ALERT_CRON in src/index.ts.
+# The second cron reads the skelbiu consoles section and checks email alerts (5 min after each scrape); keep it equal to ALERT_CRON in src/index.ts.
 crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
 
 [vars]

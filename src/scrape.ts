@@ -330,6 +330,21 @@ export async function crawlConsoles(db: D1Database, deepPages: number, now: numb
   return { saved: await saveCrawled(db, items, now), nextPage: page };
 }
 
+/** Second cron: consoles crawl in its own invocation (own request / CPU / D1 budget). */
+export async function runConsoles(env: Env) {
+  await ensureSchema(env.DB);
+  const now = Math.floor(Date.now() / 1000);
+  let result: { at: number; saved?: number; nextPage?: number; error?: string };
+  try {
+    const r = await crawlConsoles(env.DB, parseInt(env.CONSOLE_PAGES_PER_RUN ?? "4", 10) || 4, now);
+    result = { at: now, saved: r.saved, nextPage: r.nextPage };
+  } catch (e) {
+    result = { at: now, error: (e as Error).message };
+  }
+  await setMeta(env.DB, "console_run", JSON.stringify(result));
+  return result;
+}
+
 export function consoleById(id: string) {
   return CONSOLE_BY_ID.get(id) ?? null;
 }
@@ -361,13 +376,6 @@ export async function runBatch(env: Env, size?: number) {
   } catch (e) {
     errors.push(`deep: ${(e as Error).message}`);
   }
-  let consoles: Awaited<ReturnType<typeof crawlConsoles>> | null = null;
-  try {
-    consoles = await crawlConsoles(env.DB, parseInt(env.CONSOLE_PAGES_PER_RUN ?? "4", 10) || 4, now);
-    saved += consoles.saved;
-  } catch (e) {
-    errors.push(`consoles: ${(e as Error).message}`);
-  }
   for (const job of batch) {
     const r = await scrapeJob(job);
     errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
@@ -376,7 +384,7 @@ export async function runBatch(env: Env, size?: number) {
   }
   await pruneOld(env.DB, now);
   await setMeta(env.DB, "cursor", String((cursor + batch.length) % jobs.length));
-  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, consoleNextPage: consoles?.nextPage, saved, errors: errors.slice(0, 20) }));
+  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, saved, errors: errors.slice(0, 20) }));
   return { parts: batch.map((b) => b.partId), saved, errors };
 }
 

@@ -6,7 +6,7 @@ import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
-import { classify, classifyAny, consoleById, crawlConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { classify, classifyAny, consoleById, crawlConsoles, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
@@ -370,9 +370,15 @@ async function handleRefresh(env: Env) {
   }
   await setMeta(env.DB, "refresh_attempt", String(now));
   let saved = await crawlLatest(env.DB, 2, now);
-  saved += (await crawlConsoles(env.DB, 0, now).catch(() => ({ saved: 0 }))).saved;
+  const errors: string[] = [];
+  saved += (
+    await crawlConsoles(env.DB, 0, now).catch((e) => {
+      errors.push(`consoles: ${(e as Error).message}`);
+      return { saved: 0 };
+    })
+  ).saved;
   await setMeta(env.DB, "last_refresh", String(now));
-  return json({ refreshedAt: now, saved, skipped: false }, { maxAge: 0 });
+  return json({ refreshedAt: now, saved, skipped: false, errors }, { maxAge: 0 });
 }
 
 /**
@@ -476,11 +482,16 @@ async function handleStatus(env: Env) {
     .prepare(`SELECT source, kind, COUNT(*) AS n FROM listings GROUP BY source, kind`)
     .all<{ source: string; kind: string; n: number }>();
   const refreshed = await getMeta(env.DB, "last_refresh");
+  const byType = await env.DB
+    .prepare(`SELECT category, COUNT(*) AS n, MAX(posted_at) AS newest FROM listings WHERE source = 'skelbiu' GROUP BY category`)
+    .all<{ category: string; n: number; newest: number | null }>();
   return json(
     {
       lastRun: last ? JSON.parse(last) : null,
       lastRefresh: refreshed ? parseInt(refreshed, 10) : null,
+      consoleRun: JSON.parse((await getMeta(env.DB, "console_run")) ?? "null"),
       counts: counts.results,
+      skelbiuByType: byType.results,
       emailEnabled: emailConfigured(env),
     },
     { maxAge: 0 },
@@ -529,10 +540,11 @@ export default {
   },
 
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
-    // Email alerts run on their own cron (a separate invocation with its own request budget).
+    // Consoles + email alerts run on their own cron (a separate invocation with its own request budget).
     if (event.cron === ALERT_CRON) {
       ctx.waitUntil(
-        ensureSchema(env.DB)
+        runConsoles(env)
+          .then((r) => console.log("consoles", r))
           .then(() => checkAlerts(env, Math.floor(Date.now() / 1000)))
           .then((r) => console.log(`alerts: checked ${r.checked}, sent ${r.sent}`, r.errors)),
       );
