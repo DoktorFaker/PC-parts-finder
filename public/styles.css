@@ -202,3 +202,20 @@ table.parts td:first-child { min-width: 150px; }
 #refresh:disabled { cursor: wait; }
 /* The home page has its own big search box. */
 body[data-page="latest"] .hsearch { visibility: hidden; }
+
+/* offer page */
+.gallery { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 8px 0; -webkit-overflow-scrolling: touch; }
+.gallery a { flex: 0 0 85%; max-width: 520px; scroll-snap-align: start; }
+.gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); background: var(--panel2); }
+.offer-price { font-size: 1.8rem; font-weight: 800; color: var(--accent2); display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.desc { white-space: normal; line-height: 1.55; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.sticky-actions { display: flex; gap: 8px; margin: 14px 0; }
+.card h3 a { color: inherit; }
+.imglink { display: block; }
+@media (max-width: 520px) { .card.deal .imglink { width: 112px; flex-shrink: 0; } .card.deal .imglink img, .card.deal .imglink .noimg { width: 112px; height: 100%; } }
+/* latest filters & groups */
+.filterbox { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin: 6px 0 12px; }
+.filterbox summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.filters label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 0.9rem; }
+.filters label.check input { width: auto; min-height: 0; }
+.group h2 .small { font-size: 0.8rem; font-weight: 500; margin-left: 6px; }

@@ -24,6 +24,9 @@ Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketpl
   read skelbiu's newest listings right away (limited to once a minute). Besides that,
   every 15 minutes the newest 2 pages of the skelbiu category (sorted newest first, `orderBy=0`) are read,
   and each listing is sorted into a type by its title (`src/lib/categorize.ts`).
+- **Offers open inside the site**: photos, full description, condition, city, views, price compared with the typical
+  used and cheapest new price, and the cheapest similar offers. A button still opens the original on skelbiu.lt.
+- **Latest filters**: part type, words, min/max price, city, newest/cheapest, and "group by part type".
 - **Prices**: GPUs and CPUs by model; RAM, SSDs and HDDs grouped by type and size (`src/data/storage.ts`), compared per GB.
 - **Search** (also the box in the header): first shows matching offers already collected, then searches the three sites live.
 
@@ -63,6 +66,7 @@ A paid source like the HowManyFPS API could replace them later.
 | `GET /api/build?cpu=..&gpu=..&preset=..` | Compatibility, bottleneck, PSU, FPS |
 | `GET /api/latest?type=psu&q=750w&max=100&sort=price` | Newest (or cheapest) used listings of any type |
 | `POST /api/refresh` | Read the newest skelbiu listings now (at most once a minute for everyone) |
+| `GET /api/offer?id=skelbiu:88521898` | One skelbiu offer with photos, full description, condition, views (read live, cached 30 min) |
 | `GET /api/live?q=ddr4+16gb` | Live search on all sources (cached 30 min) |
 | `GET /api/status` | Last scrape run and counts |
 | `POST /api/admin/scrape?size=10` | Run a scrape batch now (`Authorization: Bearer <ADMIN_TOKEN>`) |

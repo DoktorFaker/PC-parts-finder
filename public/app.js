@@ -36,6 +36,9 @@ const getCatalog = async () => (catalog ??= await api("/api/catalog"));
 const TRACKED = ["gpu", "cpu", "ram", "ssd", "hdd"];
 const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "other"];
 const SPEC = ["ram", "ssd", "hdd"];
+const CITIES = ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Alytus", "Marijampolė", "Utena"];
+/** skelbiu offers open inside the site; shop offers go to the shop. */
+const offerHref = (l) => (l.source === "skelbiu" ? `#/offer/${encodeURIComponent(l.id)}` : l.url);
 const SOURCE_NAMES = { skelbiu: "skelbiu.lt", varle: "varle.lt", skytech: "skytech.lt" };
 const pct = (n) => (n == null ? "" : n > 0 ? `−${n}%` : n < 0 ? `+${-n}%` : "±0%");
 
@@ -71,15 +74,16 @@ function go(path, params) {
 
 async function route() {
   const { parts, q } = parseHash();
-  const top = { gpus: "prices", cpus: "prices", part: "prices" }[parts[0]] || parts[0] || "latest";
+  const top = { gpus: "prices", cpus: "prices", part: "prices", offer: "latest" }[parts[0]] || parts[0] || "latest";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === top));
-  document.body.dataset.page = top;
+  document.body.dataset.page = parts[0] || "latest";
   if ($("#hq") && parts[0] !== "search") $("#hq").value = "";
   window.scrollTo(0, 0);
   try {
     // The home page is the newest offers.
     if (!parts.length || parts[0] === "latest") return await pageLatest(q);
     if (parts[0] === "deals") return await pageDeals(q);
+    if (parts[0] === "offer" && parts[1]) return await pageOffer(decodeURIComponent(parts[1]));
     if (parts[0] === "prices") return await pageParts(parts[1] || "gpu", q);
     if (parts[0] === "gpus") return await pageParts("gpu", q);
     if (parts[0] === "cpus") return await pageParts("cpu", q);
@@ -135,18 +139,24 @@ async function pageDeals(q) {
 function dealCard(d) {
   const label = d.partName || t("type_" + (d.category || "other"));
   const link = d.partId ? `#/part/${esc(d.partId)}` : null;
+  const inTool = d.source === "skelbiu";
+  const href = esc(offerHref(d));
+  const ext = inTool ? "" : ` target="_blank" rel="noopener"`;
   return `<article class="card deal">
-    ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}
+    <a href="${href}"${ext} class="imglink">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}</a>
     <div class="body">
       ${link ? `<a class="part" href="${link}">${esc(label)}</a>` : `<span class="part muted">${esc(label)}</span>`}
-      <h3>${esc(d.title)}</h3>
+      <h3><a href="${href}"${ext}>${esc(d.title)}</a></h3>
       ${d.details ? `<p class="details">${esc(d.details)}</p>` : ""}
       <div class="price">${eur(d.price)}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
       <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}</div>
-      <div class="actions"><a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${t("open")} ↗</a>
-        ${link ? `<a class="btn ghost" href="${link}">${t("details")}</a>` : ""}</div>
+      <div class="actions">${
+        inTool
+          ? `<a class="btn" href="${href}">${t("view")}</a><a class="btn ghost" href="${esc(d.url)}" target="_blank" rel="noopener">skelbiu ↗</a>`
+          : `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${t("open")} ↗</a>`
+      }</div>
     </div></article>`;
 }
 
@@ -209,8 +219,15 @@ async function pageLatest(q) {
   const type = q.get("type") || "";
   const text = q.get("q") || "";
   const max = q.get("max") || "";
-  const limit = 60;
-  const params = new URLSearchParams({ limit, ...(type && { type }), ...(text && { q: text }), ...(max && { max }) });
+  const min = q.get("min") || "";
+  const city = q.get("city") || "";
+  const sort = q.get("sort") || "new";
+  const group = q.get("group") === "1" && !type;
+  const limit = group ? 200 : 60;
+  const params = new URLSearchParams({
+    limit, ...(type && { type }), ...(text && { q: text }), ...(max && { max }), ...(min && { min }), ...(city && { city }),
+    ...(sort === "price" && { sort: "price" }),
+  });
   const { items } = await api(`/api/latest?${params}`);
   app.innerHTML = `
     <form class="bigsearch" id="bs" role="search">
@@ -224,12 +241,20 @@ async function pageLatest(q) {
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
       .join("")}</div>
-    <form class="filters" id="lf">
-      <label>${t("filterWords")}<input id="lq" type="search" value="${esc(text)}" placeholder="${esc(t("searchPlaceholder"))}"></label>
-      <label>${t("maxPrice")}<input id="max" type="number" inputmode="numeric" min="0" step="10" value="${esc(max)}"></label>
-    </form>
-    <div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>
-    ${items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
+    <details class="filterbox" ${text || min || max || city || sort !== "new" || group ? "open" : ""}>
+      <summary>${t("filters")}${[text, min, max, city].filter(Boolean).length ? ` (${[text, min, max, city].filter(Boolean).length})` : ""}</summary>
+      <form class="filters" id="lf">
+        <label>${t("filterWords")}<input id="lq" type="search" value="${esc(text)}" placeholder="${esc(t("searchPlaceholder"))}"></label>
+        <label>${t("minPrice")}<input id="min" type="number" inputmode="numeric" min="0" step="10" value="${esc(min)}"></label>
+        <label>${t("maxPrice")}<input id="max" type="number" inputmode="numeric" min="0" step="10" value="${esc(max)}"></label>
+        <label>${t("city")}${selectHtml("city", [["", t("anyCity")], ...CITIES.map((c) => [c, c])], city)}</label>
+        <label>${t("sortBy")}${selectHtml("sort", [["new", t("sortNewest")], ["price", t("sortPrice")]], sort)}</label>
+        <label class="check"><input id="group" type="checkbox" ${group ? "checked" : ""} ${type ? "disabled" : ""}> ${t("groupByType")}</label>
+        <button type="button" class="btn ghost" id="clear">${t("clearFilters")}</button>
+      </form>
+    </details>
+    ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
+    ${!group && items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
     ${await statusLine()}`;
   $("#bs").onsubmit = (e) => {
     e.preventDefault();
@@ -240,11 +265,15 @@ async function pageLatest(q) {
   showUpdated();
   // Opening the site checks skelbiu for new offers once per visit.
   if (!refreshedThisVisit) refreshLatest(false);
-  const update = (patch = {}) => go("/latest", { type, q: $("#lq").value.trim(), max: $("#max").value, ...patch });
+  const update = (patch = {}) =>
+    go("/latest", {
+      type, q: $("#lq").value.trim(), min: $("#min").value, max: $("#max").value, city: $("#city").value,
+      sort: $("#sort").value === "new" ? "" : $("#sort").value, group: $("#group").checked ? "1" : "", ...patch,
+    });
   app.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => update({ type: b.dataset.type })));
   $("#lf").onsubmit = (e) => (e.preventDefault(), update());
-  $("#lq").onchange = () => update();
-  $("#max").onchange = () => update();
+  ["#lq", "#min", "#max", "#city", "#sort", "#group"].forEach((sel) => ($(sel).onchange = () => update()));
+  $("#clear").onclick = () => go("/latest", type ? { type } : {});
   let offset = limit;
   if ($("#more"))
     $("#more").onclick = async () => {
@@ -254,6 +283,19 @@ async function pageLatest(q) {
       offset += limit;
       if (r.items.length < limit) $("#more").remove();
     };
+}
+
+/** Latest offers split into one section per part type. */
+function groupedHtml(items) {
+  const groups = ALL_TYPES.map((ty) => [ty, items.filter((i) => (i.category || "other") === ty)]).filter(([, l]) => l.length);
+  if (!groups.length) return `<p class="empty">${t("noOffers")}</p>`;
+  return groups
+    .map(
+      ([ty, list]) => `<section class="group">
+        <h2>${t("type_" + ty)} <small>(${list.length})</small> <a class="small" href="#/latest?type=${ty}">${t("showAll")} →</a></h2>
+        <div class="cards">${list.slice(0, 6).map(dealCard).join("")}</div></section>`,
+    )
+    .join("");
 }
 
 let refreshedThisVisit = false;
@@ -290,11 +332,49 @@ async function refreshLatest(manual) {
   }
 }
 
+async function pageOffer(id) {
+  loading();
+  const d = await api(`/api/offer?id=${encodeURIComponent(id)}`);
+  const it = d.item;
+  const l = d.listing;
+  const title = it?.title ?? l?.title ?? "";
+  const price = it?.price ?? l?.price ?? null;
+  const url = it?.url ?? l?.url;
+  const images = it?.images?.length ? it.images : l?.image ? [l.image] : [];
+  const p = d.part;
+  app.innerHTML = `
+    <a class="back" href="javascript:history.back()">← ${t("back")}</a>
+    <h1>${esc(title)}</h1>
+    ${images.length ? `<div class="gallery">${images.map((src) => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`).join("")}</div>` : ""}
+    <div class="offer-price">${eur(price)}
+      <span class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}</span></div>
+    ${it && !it.available ? `<p class="note">⚠️ ${t("soldOrRemoved")}</p>` : ""}
+    ${!it && d.error ? `<p class="note">⚠️ ${t("offerUnavailable")}</p>` : ""}
+    <dl class="advice">
+      <dt>${t("typeLabel")}</dt><dd>${esc(t("type_" + (d.category || "other")))}${p ? ` · <a href="#/part/${esc(p.id)}">${esc(p.name)}</a>` : ""}</dd>
+      ${it?.condition ? `<dt>${t("condition")}</dt><dd>${t(it.condition === "used" ? "condUsed" : "condNew")}</dd>` : ""}
+      ${(it?.city ?? l?.city) ? `<dt>${t("city")}</dt><dd>${esc(it?.city ?? l?.city)}</dd>` : ""}
+      ${(it?.updated ?? l?.posted) ? `<dt>${t("posted")}</dt><dd>${esc(it?.updated ?? l?.posted)}</dd>` : ""}
+      ${it?.views != null ? `<dt>${t("views")}</dt><dd>${it.views}</dd>` : ""}
+      ${(it?.params || []).filter(([k]) => !/būklė/i.test(k)).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}
+    </dl>
+    ${it?.description ? `<h2>${t("description")}</h2><p class="desc">${esc(it.description).replace(/\n/g, "<br>")}</p>` : l?.details ? `<p class="desc">${esc(l.details)}</p>` : ""}
+    <div class="actions sticky-actions">
+      <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t("openOnSkelbiu")} ↗</a>
+      ${p ? `<a class="btn ghost" href="#/part/${esc(p.id)}">${t("comparePrices")}</a>` : ""}
+    </div>
+    ${p ? `<div class="summary">
+      <div><span>${t("usedFrom")}</span><strong>${eur(p.usedMin)}</strong></div>
+      <div><span>${t("typicalUsed")}</span><strong>${eur(p.usedMedian)}</strong></div>
+      <div><span>${t("newFrom")}</span><strong>${eur(p.newMin)}</strong></div></div>` : ""}
+    ${d.similar.length ? `<h2>${t("similarOffers")}</h2><ul class="listings">${d.similar.map((x) => listingRow(x, p?.newMin)).join("")}</ul>` : ""}`;
+}
+
 function listingRow(l, partPrice) {
   const flags = l.flags.map((f) => `<span class="badge bad">${esc(t("flag_" + f))}</span>`).join("");
   return `<li class="listing ${l.flags.length ? "flagged" : ""}">
     ${l.image ? `<img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}
-    <div><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.title)}</a>
+    <div><a href="${esc(offerHref(l))}"${l.source === "skelbiu" ? "" : ` target="_blank" rel="noopener"`}>${esc(l.title)}</a>
       <div class="meta">${SOURCE_NAMES[l.source] || l.source}${l.city ? ` · ${esc(l.city)}` : ""}${l.posted ? ` · ${esc(l.posted)}` : ""}
       ${l.inStock === false ? ` · <span class="bad">${t("outOfStock")}</span>` : ""} ${flags}</div></div>
     <div class="price">${eur(l.price)}${partPrice && !l.flags.length ? `<br>${badge(Math.round((1 - l.price / partPrice) * 100), t("vsNew"))}` : ""}</div>

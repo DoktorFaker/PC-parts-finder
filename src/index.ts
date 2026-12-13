@@ -5,8 +5,9 @@ import { SPEC_PARTS, type SpecPart } from "./data/storage";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem } from "./lib/match";
-import { classify, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { classify, classifyAny, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
+import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 import type { RawListing } from "./scrapers/common";
@@ -293,12 +294,18 @@ async function handleLatest(env: Env, url: URL) {
     .replace(/([a-z])(\d)/g, "$1 $2")
     .replace(/(\d)(ti|super|xt|xtx|gb|tb)\b/g, "$1 $2");
   const max = parseFloat(url.searchParams.get("max") ?? "") || 1e9;
+  const min = parseFloat(url.searchParams.get("min") ?? "") || 0;
+  const city = url.searchParams.get("city");
   const all = url.searchParams.get("all") === "1";
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "60", 10) || 60, 200);
   const offset = parseInt(url.searchParams.get("offset") ?? "0", 10) || 0;
-  let sql = `SELECT * FROM listings WHERE kind = 'used' AND price <= ?1`;
-  const binds: unknown[] = [max];
+  let sql = `SELECT * FROM listings WHERE kind = 'used' AND price <= ?1 AND price >= ?2`;
+  const binds: unknown[] = [max, min];
   if (!all) sql += ` AND flags = ''`;
+  if (city) {
+    binds.push(`${city}%`);
+    sql += ` AND city LIKE ?${binds.length}`;
+  }
   if (type) {
     binds.push(type);
     sql += ` AND category = ?${binds.length}`;
@@ -347,6 +354,67 @@ async function handleRefresh(env: Env) {
   return json({ refreshedAt: now, saved, skipped: false }, { maxAge: 0 });
 }
 
+/**
+ * One offer shown inside our site: what we stored, plus photos, full description
+ * and condition read live from the skelbiu listing page (cached 30 minutes).
+ */
+async function handleOffer(env: Env, url: URL, ctx: ExecutionContext) {
+  const id = url.searchParams.get("id") ?? "";
+  const m = id.match(/^skelbiu:(\d+)$/);
+  if (!m) return json({ error: "only skelbiu offers can be opened here" }, { status: 400 });
+  const cacheKey = new Request(`https://cache.local/offer/${m[1]}`);
+  const hit = await caches.default.match(cacheKey);
+  if (hit) return hit;
+
+  const row = await env.DB.prepare(`SELECT * FROM listings WHERE id = ?1`).bind(id).first<ListingRow>();
+  let item = null;
+  let error: string | null = null;
+  try {
+    item = await fetchSkelbiuItem(row?.url ?? skelbiuItemUrl(m[1]));
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  // The full description can name the model when the title doesn't.
+  let partId = row?.part_id ?? null;
+  let category = row?.category ?? null;
+  if (item && !partId) {
+    const c = classifyAny({
+      source: "skelbiu", sourceId: m[1], kind: "used", title: item.title, details: item.description.slice(0, 600),
+      price: item.price, url: item.url,
+    });
+    partId = c.partId;
+    category = c.category;
+  }
+  const stats = await statsByPart(env.DB);
+  const part = partId ? summarize(partId, stats) : null;
+  let similar: ReturnType<typeof publicListing>[] = [];
+  if (partId) {
+    const { results } = await env.DB
+      .prepare(`SELECT * FROM listings WHERE part_id = ?1 AND kind = 'used' AND flags = '' AND id != ?2 ORDER BY price ASC LIMIT 6`)
+      .bind(partId, id)
+      .all<ListingRow>();
+    similar = results.map(publicListing);
+  }
+  const price = item?.price ?? row?.price ?? null;
+  const s = partId ? stats.get(partId) : undefined;
+  const res = json(
+    {
+      id,
+      listing: row ? { ...publicListing(row), category: row.category } : null,
+      item,
+      error,
+      category,
+      part,
+      vsNewPct: price && s?.newMin ? Math.round((1 - price / s.newMin) * 100) : null,
+      vsMedianPct: price && s?.usedMedian ? Math.round((1 - price / s.usedMedian) * 100) : null,
+      similar,
+    },
+    { maxAge: 600 },
+  );
+  if (item) ctx.waitUntil(caches.default.put(cacheKey, res.clone()));
+  return res;
+}
+
 function handleBuild(url: URL) {
   const cpu = CPU_BY_ID.get(url.searchParams.get("cpu") ?? "") ?? null;
   const gpu = GPU_BY_ID.get(url.searchParams.get("gpu") ?? "") ?? null;
@@ -386,6 +454,7 @@ export default {
       if (p.startsWith("/api/part/")) return await handlePart(env, decodeURIComponent(p.slice(10)), url);
       if (p === "/api/deals") return await handleDeals(env, url);
       if (p === "/api/latest") return await handleLatest(env, url);
+      if (p === "/api/offer") return await handleOffer(env, url, ctx);
       if (p === "/api/refresh" && req.method === "POST") return await handleRefresh(env);
       if (p === "/api/live") return await handleLive(url, ctx);
       if (p === "/api/build") return handleBuild(url);
