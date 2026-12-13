@@ -11,6 +11,7 @@ import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 import type { RawListing } from "./scrapers/common";
+import { checkAlerts, confirmAlert, createAlert, deleteAlert, emailConfigured, listAlerts, type AlertInput } from "./alerts";
 
 interface ListingRow {
   id: string;
@@ -40,6 +41,9 @@ const json = (data: unknown, init: ResponseInit & { maxAge?: number } = {}) =>
       "access-control-allow-origin": "*",
     },
   });
+
+/** Must match the second cron in wrangler.toml. */
+const ALERT_CRON = "5,20,35,50 * * * *";
 
 const isClean = (r: Pick<ListingRow, "flags">) => r.flags === "";
 
@@ -422,6 +426,33 @@ function handleBuild(url: URL) {
   return json({ ...buildReport(cpu, gpu), fps: gpu ? fpsTable(gpu, cpu, preset) : null }, { maxAge: 3600 });
 }
 
+async function handleAlerts(req: Request, env: Env, url: URL): Promise<Response> {
+  const nc = { maxAge: 0 };
+  if (url.pathname === "/api/alerts/confirm") {
+    const tok = url.searchParams.get("token") ?? "";
+    const ok = tok ? await confirmAlert(env, tok) : false;
+    return Response.redirect(`${url.origin}/#/alerts?token=${encodeURIComponent(tok)}&confirmed=${ok ? 1 : 0}`, 302);
+  }
+  if (req.method === "POST") {
+    let body: AlertInput;
+    try {
+      body = (await req.json()) as AlertInput;
+    } catch {
+      return json({ error: "bad-json" }, { status: 400, ...nc });
+    }
+    const r = await createAlert(env, body, url.origin);
+    return json(r, { status: "error" in r ? 400 : 200, ...nc });
+  }
+  const tok = url.searchParams.get("token") ?? "";
+  if (!tok) return json({ error: "token-required" }, { status: 400, ...nc });
+  if (req.method === "DELETE") {
+    const ok = await deleteAlert(env, tok, parseInt(url.searchParams.get("id") ?? "", 10));
+    return json({ ok }, { status: ok ? 200 : 404, ...nc });
+  }
+  const list = await listAlerts(env, tok);
+  return list ? json(list, nc) : json({ error: "not-found" }, { status: 404, ...nc });
+}
+
 async function handleStatus(env: Env) {
   const last = await getMeta(env.DB, "last_run");
   const counts = await env.DB
@@ -429,7 +460,12 @@ async function handleStatus(env: Env) {
     .all<{ source: string; kind: string; n: number }>();
   const refreshed = await getMeta(env.DB, "last_refresh");
   return json(
-    { lastRun: last ? JSON.parse(last) : null, lastRefresh: refreshed ? parseInt(refreshed, 10) : null, counts: counts.results },
+    {
+      lastRun: last ? JSON.parse(last) : null,
+      lastRefresh: refreshed ? parseInt(refreshed, 10) : null,
+      counts: counts.results,
+      emailEnabled: emailConfigured(env),
+    },
     { maxAge: 0 },
   );
 }
@@ -459,6 +495,7 @@ export default {
       if (p === "/api/live") return await handleLive(url, ctx);
       if (p === "/api/build") return handleBuild(url);
       if (p === "/api/status") return await handleStatus(env);
+      if (p === "/api/alerts" || p === "/api/alerts/confirm") return await handleAlerts(req, env, url);
       if (p === "/api/admin/scrape" && req.method === "POST") {
         const auth = req.headers.get("authorization");
         if (!env.ADMIN_TOKEN || auth !== `Bearer ${env.ADMIN_TOKEN}`) return json({ error: "unauthorized" }, { status: 401 });
@@ -473,7 +510,16 @@ export default {
     }
   },
 
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // Email alerts run on their own cron (a separate invocation with its own request budget).
+    if (event.cron === ALERT_CRON) {
+      ctx.waitUntil(
+        ensureSchema(env.DB)
+          .then(() => checkAlerts(env, Math.floor(Date.now() / 1000)))
+          .then((r) => console.log(`alerts: checked ${r.checked}, sent ${r.sent}`, r.errors)),
+      );
+      return;
+    }
     ctx.waitUntil(
       runBatch(env).then((r) => console.log(`scraped ${r.parts.length} parts, ${r.saved} listings`, r.errors)),
     );

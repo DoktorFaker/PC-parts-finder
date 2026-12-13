@@ -7,6 +7,7 @@ import type { RawListing } from "./scrapers/common";
 import { PAGE_SIZE, fetchLatestPage, searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
+import { ALERT_SCHEMA } from "./alerts";
 
 export interface Env {
   DB: D1Database;
@@ -14,6 +15,10 @@ export interface Env {
   SCRAPE_BATCH_SIZE?: string;
   DEEP_PAGES_PER_RUN?: string;
   ADMIN_TOKEN?: string;
+  /** Email alerts: a Resend API key (secret), or a Cloudflare send_email binding. */
+  RESEND_API_KEY?: string;
+  ALERT_FROM?: string;
+  EMAIL?: { send(m: { from: string; to: string; subject: string; html: string }): Promise<unknown> };
 }
 
 export interface Job {
@@ -144,7 +149,7 @@ export function median(xs: number[]): number {
 
 // Tables are created on first use, so a fresh D1 database needs no manual setup.
 // Keep in sync with schema.sql.
-const SCHEMA = [
+export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS listings (id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
     part_id TEXT, title TEXT NOT NULL, price REAL NOT NULL, city TEXT, url TEXT NOT NULL, image TEXT, posted TEXT,
     in_stock INTEGER NOT NULL DEFAULT 1, flags TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
@@ -152,6 +157,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_listings_part ON listings(part_id, kind, price)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen)`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  ...ALERT_SCHEMA,
 ];
 let schemaReady: Promise<unknown> | null = null;
 export function ensureSchema(db: D1Database) {

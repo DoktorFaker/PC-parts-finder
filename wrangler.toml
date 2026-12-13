@@ -18,10 +18,19 @@ database_id = "c73736b5-5626-4066-bbba-4757896d7f1c"
 # Scrape a small batch of parts every 15 minutes so each run stays under the
 # free-plan limit of 50 outgoing requests (2 newest pages + 8 deep-crawl pages + 7 parts x up to 4 requests = 38).
 [triggers]
-crons = ["*/15 * * * *"]
+# The second cron checks email alerts (5 min after each scrape); keep it equal to ALERT_CRON in src/index.ts.
+crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
 
 [vars]
 SCRAPE_BATCH_SIZE = "7"
 # Extra skelbiu category pages read per run, walking through the whole category.
 DEEP_PAGES_PER_RUN = "8"
 # ADMIN_TOKEN is a secret: npx wrangler secret put ADMIN_TOKEN
+
+# Email alerts (optional). Easiest: a free Resend account (resend.com) and
+#   npx wrangler secret put RESEND_API_KEY
+# Optional sender once you verify your own domain in Resend:
+#   ALERT_FROM = "LT PC Deals <alerts@your-domain.lt>"
+# Alternative: Cloudflare Email Service binding (needs a domain on Cloudflare):
+# [[send_email]]
+# name = "EMAIL"

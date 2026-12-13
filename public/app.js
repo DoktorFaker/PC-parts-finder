@@ -90,6 +90,7 @@ async function route() {
     if (parts[0] === "part" && parts[1]) return await pagePart(parts[1], q);
     if (parts[0] === "build") return await pageBuild(q);
     if (parts[0] === "search") return await pageSearch(q);
+    if (parts[0] === "alerts") return await pageAlerts(q);
     return await pageLatest(q);
   } catch (e) {
     showError(e);
@@ -251,6 +252,7 @@ async function pageLatest(q) {
         <label>${t("sortBy")}${selectHtml("sort", [["new", t("sortNewest")], ["price", t("sortPrice")]], sort)}</label>
         <label class="check"><input id="group" type="checkbox" ${group ? "checked" : ""} ${type ? "disabled" : ""}> ${t("groupByType")}</label>
         <button type="button" class="btn ghost" id="clear">${t("clearFilters")}</button>
+        <button type="button" class="btn" id="alertme">🔔 ${t("alertThis")}</button>
       </form>
     </details>
     ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
@@ -274,6 +276,8 @@ async function pageLatest(q) {
   $("#lf").onsubmit = (e) => (e.preventDefault(), update());
   ["#lq", "#min", "#max", "#city", "#sort", "#group"].forEach((sel) => ($(sel).onchange = () => update()));
   $("#clear").onclick = () => go("/latest", type ? { type } : {});
+  $("#alertme").onclick = () =>
+    go("/alerts", { type, q: $("#lq").value.trim(), min: $("#min").value, max: $("#max").value, city: $("#city").value });
   let offset = limit;
   if ($("#more"))
     $("#more").onclick = async () => {
@@ -422,7 +426,8 @@ async function pagePart(id, q) {
 
   app.innerHTML = `
     <a class="back" href="#/prices/${p.category}">← ${t("type_" + p.category)}</a>
-    <h1>${esc(p.name)}</h1>
+    <div class="title-row"><h1>${esc(p.name)}</h1>
+      <a class="btn" href="#/alerts?${new URLSearchParams({ part: p.id, type: p.category, max: p.usedMedian ? Math.round(p.usedMedian) : "" })}">🔔 ${t("alertThis")}</a></div>
     <div class="summary">
       <div><span>${t("usedFrom")}</span><strong>${eur(p.usedMin)}</strong></div>
       <div><span>${t("typicalUsed")}</span><strong>${eur(p.usedMedian)}</strong></div>
@@ -624,6 +629,114 @@ async function pageSearch(q) {
   } catch (e) {
     $("#res").innerHTML = `<div class="error">${t("error")}: ${esc(e.message)}</div>`;
   }
+}
+
+// ---------- email alerts ----------
+const ALERT_TOKEN_KEY = "alertToken";
+
+async function sendJson(method, path, body) {
+  const r = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, data };
+}
+
+async function pageAlerts(q) {
+  loading();
+  const token = q.get("token") || localStorage.getItem(ALERT_TOKEN_KEY) || "";
+  if (q.get("token")) localStorage.setItem(ALERT_TOKEN_KEY, q.get("token"));
+  const [status, cat, mine] = await Promise.all([
+    fetch("/api/status").then((r) => r.json()).catch(() => ({})),
+    getCatalog(),
+    token ? fetch(`/api/alerts?token=${encodeURIComponent(token)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
+  ]);
+  if (token && !mine && !q.get("token")) localStorage.removeItem(ALERT_TOKEN_KEY);
+  const type = q.get("type") || "";
+  const partId = q.get("part") || "";
+  const parts = [...cat.gpus.map((g) => [g.id, g.name, "gpu"]), ...cat.cpus.map((c) => [c.id, c.name, "cpu"]), ...cat.specs.map((x) => [x.id, x.name, x.category])];
+  const partOpts = (ty) => [["", t("anyModel")], ...parts.filter((x) => !ty || x[2] === ty).map(([id, name]) => [id, name])];
+  const confirmed = q.get("confirmed");
+  app.innerHTML = `
+    <h1>🔔 ${t("alertsTitle")}</h1>
+    <p class="hint">${t("alertsIntro")}</p>
+    ${confirmed === "1" ? `<p class="notice good">${t("alertConfirmed")}</p>` : confirmed === "0" ? `<p class="notice bad">${t("alertConfirmFailed")}</p>` : ""}
+    ${status.emailEnabled === false ? `<p class="notice bad">${t("alertsOff")}</p>` : ""}
+    <form class="filters alertform" id="af">
+      <label>${t("email")}<input id="ae" type="email" required autocomplete="email" inputmode="email" value="${esc(mine?.email || "")}"></label>
+      <label>${t("partType")}${selectHtml("at", [["", t("all")], ...ALL_TYPES.map((c) => [c, t("type_" + c)])], type)}</label>
+      <label>${t("model")}${selectHtml("ap", partOpts(type), partId)}</label>
+      <label>${t("filterWords")}<input id="aq" type="search" maxlength="80" value="${esc(q.get("q") || "")}" placeholder="RTX 3070, 32GB…"></label>
+      <label>${t("minPrice")}<input id="amin" type="number" inputmode="numeric" min="0" step="10" value="${esc(q.get("min") || "")}"></label>
+      <label>${t("maxPrice")}<input id="amax" type="number" inputmode="numeric" min="0" step="10" value="${esc(q.get("max") || "")}"></label>
+      <label>${t("city")}${selectHtml("acity", [["", t("anyCity")], ...CITIES.map((c) => [c, c])], q.get("city") || "")}</label>
+      <button class="btn" id="asave">🔔 ${t("saveAlert")}</button>
+    </form>
+    <p id="amsg" class="hint" role="status"></p>
+    <h2>${t("yourAlerts")}</h2>
+    <div id="alist">${alertListHtml(mine)}</div>
+    <p class="hint">${t("alertsHow")}</p>`;
+  $("#at").onchange = () => {
+    $("#ap").outerHTML = selectHtml("ap", partOpts($("#at").value), "");
+  };
+  $("#af").onsubmit = async (e) => {
+    e.preventDefault();
+    $("#asave").disabled = true;
+    const body = {
+      email: $("#ae").value.trim(), type: $("#at").value, partId: $("#ap").value, q: $("#aq").value.trim(),
+      min: $("#amin").value, max: $("#amax").value, city: $("#acity").value, lang,
+    };
+    const { ok, data } = await sendJson("POST", "/api/alerts", body).catch(() => ({ ok: false, data: {} }));
+    $("#asave").disabled = false;
+    if (!ok) {
+      $("#amsg").textContent = t("alertErr_" + (data.error || "x")) === "alertErr_" + (data.error || "x") ? `${t("error")}: ${data.error || "?"}` : t("alertErr_" + data.error);
+      return;
+    }
+    if (data.token) {
+      localStorage.setItem(ALERT_TOKEN_KEY, data.token);
+      $("#amsg").textContent = t("alertSaved");
+      const list = await fetch(`/api/alerts?token=${data.token}`).then((r) => r.json());
+      $("#alist").innerHTML = alertListHtml(list);
+      bindAlertDeletes();
+    } else {
+      $("#amsg").textContent = t("alertCheckInbox");
+    }
+  };
+  bindAlertDeletes();
+}
+
+function alertListHtml(mine) {
+  if (!mine?.alerts?.length) return `<p class="empty">${t("noAlerts")}</p>`;
+  return `<p class="hint">${esc(mine.email)}</p><ul class="listings alertlist">${mine.alerts
+    .map(
+      (a) => `<li><div class="grow"><strong>${esc(a.label)}</strong><br><small>${a.confirmed ? t("alertActive") : t("alertPending")}${
+        a.lastSent ? ` · ${t("alertLastSent")} ${new Date(a.lastSent * 1000).toLocaleString(locale())}` : ""
+      }</small></div>
+      <a class="btn ghost" href="#/latest?${new URLSearchParams(Object.entries({ type: a.partId ? "" : a.type || "", q: a.q || "", min: a.min ?? "", max: a.max ?? "", city: a.city || "" }).filter(([, v]) => v !== ""))}">${t("view")}</a>
+      <button class="btn ghost" data-del="${a.id}" data-tok="${esc(a.token)}">✕ ${t("deleteAlert")}</button></li>`,
+    )
+    .join("")}</ul>`;
+}
+
+function bindAlertDeletes() {
+  app.querySelectorAll("[data-del]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        let token = localStorage.getItem(ALERT_TOKEN_KEY);
+        if (!token) return;
+        b.disabled = true;
+        await sendJson("DELETE", `/api/alerts?token=${encodeURIComponent(token)}&id=${b.dataset.del}`);
+        // If we just deleted the alert our saved token belongs to, keep using another one of the same address.
+        if (b.dataset.tok === token) {
+          const other = [...app.querySelectorAll("[data-tok]")].map((x) => x.dataset.tok).find((x) => x !== token);
+          token = other || "";
+          if (token) localStorage.setItem(ALERT_TOKEN_KEY, token);
+          else localStorage.removeItem(ALERT_TOKEN_KEY);
+        }
+        const r = token ? await fetch(`/api/alerts?token=${encodeURIComponent(token)}`) : { ok: false };
+        const list = r.ok ? await r.json() : null;
+        $("#alist").innerHTML = alertListHtml(list);
+        bindAlertDeletes();
+      }),
+  );
 }
 
 // ---------- shell ----------

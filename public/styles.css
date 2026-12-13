@@ -219,3 +219,15 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 .filters label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 0.9rem; }
 .filters label.check input { width: auto; min-height: 0; }
 .group h2 .small { font-size: 0.8rem; font-weight: 500; margin-left: 6px; }
+
+/* email alerts */
+.bell { display: inline-flex; align-items: center; justify-content: center; height: 38px; text-decoration: none; background: var(--panel); border: 1px solid var(--line); }
+.bell:hover { text-decoration: none; }
+.title-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.title-row h1 { margin-right: auto; }
+.alertform .btn { flex: 0 0 auto; }
+.notice { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+.notice.good { border-color: var(--accent); }
+.notice.bad { border-color: #e5484d; }
+.alertlist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.alertlist li .grow { flex: 1 1 200px; }

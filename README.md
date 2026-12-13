@@ -68,7 +68,10 @@ A paid source like the HowManyFPS API could replace them later.
 | `POST /api/refresh` | Read the newest skelbiu listings now (at most once a minute for everyone) |
 | `GET /api/offer?id=skelbiu:88521898` | One skelbiu offer with photos, full description, condition, views (read live, cached 30 min) |
 | `GET /api/live?q=ddr4+16gb` | Live search on all sources (cached 30 min) |
-| `GET /api/status` | Last scrape run and counts |
+| `GET /api/status` | Last scrape run, counts, whether email alerts are on |
+| `POST /api/alerts` `{email, type, partId, q, min, max, city, lang}` | Save an email alert (new addresses get a confirmation email) |
+| `GET /api/alerts/confirm?token=` | Confirmation link from the email |
+| `GET /api/alerts?token=` / `DELETE /api/alerts?token=&id=` | List / delete the alerts of that address |
 | `POST /api/admin/scrape?size=10` | Run a scrape batch now (`Authorization: Bearer <ADMIN_TOKEN>`) |
 
 ## Run locally
@@ -94,6 +97,26 @@ curl -X POST -H "Authorization: Bearer <ADMIN_TOKEN>" "https://<your-worker>.wor
 ```
 
 The Worker creates its tables on first use. Don't load the demo seed into the remote database.
+
+## Email alerts
+
+People can save an alert (part type, model, words, price range, city) on `#/alerts`, from the
+"Email me new matches" button in the Latest filters, or from any part page. A separate cron
+(`5,20,35,50 * * * *`, 5 minutes after each scrape) emails each confirmed alert one digest with
+the used offers first seen since its last check. New addresses must click a confirmation link
+first; every email links to a page where the alerts can be deleted.
+
+Alerts stay off until email sending is set up. The easiest way is a free [Resend](https://resend.com)
+account (100 emails/day):
+
+```bash
+npx wrangler secret put RESEND_API_KEY      # paste the API key from resend.com
+```
+
+Without your own domain, Resend's test sender `onboarding@resend.dev` only delivers to the email
+address of the Resend account itself. That is fine for personal use. To email anyone, verify a
+domain in Resend and set `ALERT_FROM = "LT PC Deals <alerts@your-domain>"` under `[vars]`.
+Alternatively use a Cloudflare `[[send_email]]` binding named `EMAIL` (see wrangler.toml).
 
 ## Known limits / next steps
 
