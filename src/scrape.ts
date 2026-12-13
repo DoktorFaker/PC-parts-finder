@@ -84,7 +84,8 @@ export function classify(raw: RawListing, category: AnyCategory): Classified {
 }
 
 const SOURCES: Array<{ name: RawListing["source"]; run: (q: string) => Promise<RawListing[]> }> = [
-  { name: "skelbiu", run: (q) => searchSkelbiu(q) }, // up to 2 pages
+  // skelbiu is not searched per part any more: the category crawl reads every page anyway,
+  // and fewer requests keep skelbiu from blocking us (it answered HTTP 403 after heavy use).
   // varle.lt and skytech.lt answer HTTP 403 to Cloudflare Workers, so new prices come
   // from two price-comparison sites instead (they list varle, skytech and many more shops).
   { name: "kaina24", run: searchKaina24 },
@@ -335,12 +336,16 @@ export async function runConsoles(env: Env) {
   await ensureSchema(env.DB);
   const now = Math.floor(Date.now() / 1000);
   let result: { at: number; saved?: number; nextPage?: number; error?: string };
-  try {
-    const r = await crawlConsoles(env.DB, parseInt(env.CONSOLE_PAGES_PER_RUN ?? "4", 10) || 4, now);
-    result = { at: now, saved: r.saved, nextPage: r.nextPage };
-  } catch (e) {
-    result = { at: now, error: (e as Error).message };
-  }
+  const pause = await blockedUntil(env.DB, "skelbiu");
+  if (now < pause) result = { at: now, error: `skelbiu paused until ${new Date(pause * 1000).toISOString()}` };
+  else
+    try {
+      const r = await crawlConsoles(env.DB, parseInt(env.CONSOLE_PAGES_PER_RUN ?? "2", 10) || 2, now);
+      result = { at: now, saved: r.saved, nextPage: r.nextPage };
+    } catch (e) {
+      result = { at: now, error: (e as Error).message };
+      await noteBlock(env.DB, "skelbiu", now, (e as Error).message);
+    }
   await setMeta(env.DB, "console_run", JSON.stringify(result));
   return result;
 }
@@ -355,6 +360,15 @@ export async function pruneOld(db: D1Database, now: number) {
 }
 
 /** Scrape the next batch of parts (rotating through all of them over several runs). */
+/** After skelbiu / the shops answer 403/429, leave them alone for a while. */
+const BLOCK_PAUSE = 3600;
+export async function blockedUntil(db: D1Database, key: "skelbiu" | "shops"): Promise<number> {
+  return parseInt((await getMeta(db, `blocked_${key}`)) ?? "0", 10) || 0;
+}
+export async function noteBlock(db: D1Database, key: "skelbiu" | "shops", now: number, message: string) {
+  if (/HTTP (403|429)|bot check/.test(message)) await setMeta(db, `blocked_${key}`, String(now + BLOCK_PAUSE));
+}
+
 export async function runBatch(env: Env, size?: number) {
   await ensureSchema(env.DB);
   const jobs = allJobs();
@@ -364,24 +378,33 @@ export async function runBatch(env: Env, size?: number) {
   const now = Math.floor(Date.now() / 1000);
   const errors: string[] = [];
   let saved = 0;
-  try {
-    saved += await crawlLatest(env.DB, 2, now);
-  } catch (e) {
-    errors.push(`latest: ${(e as Error).message}`);
-  }
   let deep: Awaited<ReturnType<typeof crawlDeep>> | null = null;
-  try {
-    deep = await crawlDeep(env.DB, parseInt(env.DEEP_PAGES_PER_RUN ?? "8", 10) || 8, now);
-    saved += deep.saved;
-  } catch (e) {
-    errors.push(`deep: ${(e as Error).message}`);
+  const skelbiuPause = await blockedUntil(env.DB, "skelbiu");
+  if (now < skelbiuPause) errors.push(`skelbiu paused until ${new Date(skelbiuPause * 1000).toISOString()} (it answered 403)`);
+  else {
+    try {
+      saved += await crawlLatest(env.DB, 1, now);
+      deep = await crawlDeep(env.DB, parseInt(env.DEEP_PAGES_PER_RUN ?? "3", 10) || 3, now);
+      saved += deep.saved;
+    } catch (e) {
+      errors.push(`skelbiu: ${(e as Error).message}`);
+      await noteBlock(env.DB, "skelbiu", now, (e as Error).message);
+    }
   }
-  for (const job of batch) {
-    const r = await scrapeJob(job);
-    errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
-    await saveJob(env.DB, job, r.listings, r.okSources, now);
-    saved += r.listings.length;
-  }
+  const shopsPause = await blockedUntil(env.DB, "shops");
+  if (now < shopsPause) errors.push(`shops paused until ${new Date(shopsPause * 1000).toISOString()} (they answered 403)`);
+  else
+    for (const job of batch) {
+      const r = await scrapeJob(job);
+      errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
+      await saveJob(env.DB, job, r.listings, r.okSources, now);
+      saved += r.listings.length;
+      // Every shop refused: stop for now instead of hammering them.
+      if (!r.okSources.length && r.errors.length) {
+        await noteBlock(env.DB, "shops", now, r.errors.join(" "));
+        break;
+      }
+    }
   await pruneOld(env.DB, now);
   await setMeta(env.DB, "cursor", String((cursor + batch.length) % jobs.length));
   await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, saved, errors: errors.slice(0, 20) }));

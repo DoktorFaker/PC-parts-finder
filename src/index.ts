@@ -6,7 +6,7 @@ import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
-import { classify, classifyAny, consoleById, crawlConsoles, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { blockedUntil, classify, classifyAny, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
@@ -368,15 +368,18 @@ async function handleRefresh(env: Env) {
     const last = parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10);
     return json({ refreshedAt: last, saved: 0, skipped: true }, { maxAge: 0 });
   }
+  const pause = await blockedUntil(env.DB, "skelbiu");
+  if (now < pause) return json({ refreshedAt: parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10), saved: 0, skipped: true, pausedUntil: pause }, { maxAge: 0 });
   await setMeta(env.DB, "refresh_attempt", String(now));
-  let saved = await crawlLatest(env.DB, 2, now);
   const errors: string[] = [];
-  saved += (
-    await crawlConsoles(env.DB, 0, now).catch((e) => {
-      errors.push(`consoles: ${(e as Error).message}`);
-      return { saved: 0 };
-    })
-  ).saved;
+  let saved = 0;
+  try {
+    saved += await crawlLatest(env.DB, 1, now);
+    saved += (await crawlConsoles(env.DB, 0, now)).saved;
+  } catch (e) {
+    errors.push((e as Error).message);
+    await noteBlock(env.DB, "skelbiu", now, (e as Error).message);
+  }
   await setMeta(env.DB, "last_refresh", String(now));
   return json({ refreshedAt: now, saved, skipped: false, errors }, { maxAge: 0 });
 }
@@ -490,6 +493,7 @@ async function handleStatus(env: Env) {
       lastRun: last ? JSON.parse(last) : null,
       lastRefresh: refreshed ? parseInt(refreshed, 10) : null,
       consoleRun: JSON.parse((await getMeta(env.DB, "console_run")) ?? "null"),
+      pausedUntil: { skelbiu: await blockedUntil(env.DB, "skelbiu"), shops: await blockedUntil(env.DB, "shops") },
       counts: counts.results,
       skelbiuByType: byType.results,
       emailEnabled: emailConfigured(env),

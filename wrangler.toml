@@ -17,7 +17,8 @@ database_id = "c73736b5-5626-4066-bbba-4757896d7f1c"
 
 # Scrape a small batch of parts every 15 minutes so each run stays under the
 # free-plan limit of 50 outgoing requests
-# (2 newest pages + 8 deep-crawl pages + 7 parts x up to 4 requests = 38).
+# (1 newest + 3 deep-crawl skelbiu pages + 7 parts x 2 price sites = 18). Kept low on purpose:
+# skelbiu started answering HTTP 403 when we read ~140 pages an hour. After a 403 a site is paused for 1 hour.
 [triggers]
 # The second cron reads the skelbiu consoles section and checks email alerts (5 min after each scrape); keep it equal to ALERT_CRON in src/index.ts.
 crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
@@ -25,9 +26,9 @@ crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
 [vars]
 SCRAPE_BATCH_SIZE = "7"
 # Extra skelbiu category pages read per run, walking through the whole category.
-DEEP_PAGES_PER_RUN = "8"
+DEEP_PAGES_PER_RUN = "3"
 # Deeper pages of the skelbiu consoles section read per run (page 1 is read every run too).
-CONSOLE_PAGES_PER_RUN = "4"
+CONSOLE_PAGES_PER_RUN = "2"
 # ADMIN_TOKEN is a secret: npx wrangler secret put ADMIN_TOKEN
 
 # Email alerts (optional). Easiest: a free Resend account (resend.com) and
