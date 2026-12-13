@@ -98,6 +98,15 @@ curl -X POST -H "Authorization: Bearer <ADMIN_TOKEN>" "https://<your-worker>.wor
 
 The Worker creates its tables on first use. Don't load the demo seed into the remote database.
 
+## Consoles and offer age
+
+Besides PC parts, the cron also reads skelbiu's consoles section
+(`/skelbimai/kompiuterija/kompiuteriai/zaidimu-kompiuteriai/`, ~2,600 ads, roughly a week of ads):
+page 1 every run plus `CONSOLE_PAGES_PER_RUN` deeper pages. Listings are sorted by model
+(PS5, PS4, Xbox Series, Switch, Steam Deck, retro, accessories). skelbiu's "prieš 2 val." /
+"gruodžio 09 d." is stored as `posted_at`, so the Latest feed sorts by real posting time and
+can be limited to today / 3 days / 1 week (default) / 1 month / any time (`/api/latest?days=7&type=console&model=ps5`).
+
 ## Email alerts
 
 People can save an alert (part type, model, words, price range, city) on `#/alerts`, from the

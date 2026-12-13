@@ -34,7 +34,10 @@ let catalog = null;
 const getCatalog = async () => (catalog ??= await api("/api/catalog"));
 
 const TRACKED = ["gpu", "cpu", "ram", "ssd", "hdd"];
-const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "other"];
+const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "other"];
+/** "Posted within" choices for the Latest feed, in days; "0" = any age. */
+const AGE_CHOICES = ["1", "3", "7", "30", "0"];
+const DEFAULT_DAYS = "7";
 const SPEC = ["ram", "ssd", "hdd"];
 const CITIES = ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Alytus", "Marijampolė", "Utena"];
 /** skelbiu offers open inside the site; shop offers go to the shop. */
@@ -139,7 +142,7 @@ async function pageDeals(q) {
 
 function dealCard(d) {
   const label = d.partName || t("type_" + (d.category || "other"));
-  const link = d.partId ? `#/part/${esc(d.partId)}` : null;
+  const link = !d.partId ? null : d.category === "console" ? `#/latest?type=console&model=${esc(d.partId)}` : `#/part/${esc(d.partId)}`;
   const inTool = d.source === "skelbiu";
   const href = esc(offerHref(d));
   const ext = inTool ? "" : ` target="_blank" rel="noopener"`;
@@ -224,12 +227,14 @@ async function pageLatest(q) {
   const city = q.get("city") || "";
   const sort = q.get("sort") || "new";
   const group = q.get("group") === "1" && !type;
+  const model = type === "console" ? q.get("model") || "" : "";
+  const days = AGE_CHOICES.includes(q.get("days")) ? q.get("days") : DEFAULT_DAYS;
   const limit = group ? 200 : 60;
   const params = new URLSearchParams({
-    limit, ...(type && { type }), ...(text && { q: text }), ...(max && { max }), ...(min && { min }), ...(city && { city }),
+    limit, ...(type && { type }), ...(model && { model }), ...(days !== "0" && { days }), ...(text && { q: text }), ...(max && { max }), ...(min && { min }), ...(city && { city }),
     ...(sort === "price" && { sort: "price" }),
   });
-  const { items } = await api(`/api/latest?${params}`);
+  const [{ items }, cat] = await Promise.all([api(`/api/latest?${params}`), type === "console" ? getCatalog() : null]);
   app.innerHTML = `
     <form class="bigsearch" id="bs" role="search">
       <input id="bq" type="search" enterkeyhint="search" placeholder="${esc(t("searchPlaceholder"))}" aria-label="${esc(t("searchBtn"))}">
@@ -245,8 +250,14 @@ async function pageLatest(q) {
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
       .join("")}</div>
-    <details class="filterbox" ${text || min || max || city || sort !== "new" || group ? "open" : ""}>
-      <summary>${t("filters")}${[text, min, max, city].filter(Boolean).length ? ` (${[text, min, max, city].filter(Boolean).length})` : ""}</summary>
+    ${cat ? `<div class="chips-row small">${[["", t("allModels")], ...cat.consoles.map((c) => [c.id, c.name])]
+      .map(([id, name]) => `<button type="button" data-model="${id}" class="chip-btn ${id === model ? "on" : ""}">${esc(name)}</button>`)
+      .join("")}</div>` : ""}
+    <div class="chips-row small age"><span class="muted">${t("postedWithin")}:</span>${AGE_CHOICES
+      .map((d) => `<button type="button" data-days="${d}" class="chip-btn ${d === days ? "on" : ""}">${t("age_" + d)}</button>`)
+      .join("")}</div>
+    <section class="filterbox">
+      <h2 class="fb-title">${t("filters")}${[text, min, max, city].filter(Boolean).length ? ` (${[text, min, max, city].filter(Boolean).length})` : ""}</h2>
       <form class="filters" id="lf">
         <label>${t("filterWords")}<input id="lq" type="search" value="${esc(text)}" placeholder="${esc(t("searchPlaceholder"))}"></label>
         <label>${t("minPrice")}<input id="min" type="number" inputmode="numeric" min="0" step="10" value="${esc(min)}"></label>
@@ -257,7 +268,7 @@ async function pageLatest(q) {
         <button type="button" class="btn ghost" id="clear">${t("clearFilters")}</button>
         <button type="button" class="btn" id="alertme">🔔 ${t("alertThis")}</button>
       </form>
-    </details>
+    </section>
     ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
     ${!group && items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
     ${await statusLine()}`;
@@ -273,14 +284,17 @@ async function pageLatest(q) {
   const update = (patch = {}) =>
     go("/latest", {
       type, q: $("#lq").value.trim(), min: $("#min").value, max: $("#max").value, city: $("#city").value,
-      sort: $("#sort").value === "new" ? "" : $("#sort").value, group: $("#group").checked ? "1" : "", ...patch,
+      sort: $("#sort").value === "new" ? "" : $("#sort").value, group: $("#group").checked ? "1" : "", model,
+      days: days === DEFAULT_DAYS ? "" : days, ...patch,
     });
-  app.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => update({ type: b.dataset.type })));
+  app.querySelectorAll("[data-type]").forEach((b) => (b.onclick = () => update({ type: b.dataset.type, model: "" })));
+  app.querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => update({ model: b.dataset.model })));
+  app.querySelectorAll("[data-days]").forEach((b) => (b.onclick = () => update({ days: b.dataset.days === DEFAULT_DAYS ? "" : b.dataset.days })));
   $("#lf").onsubmit = (e) => (e.preventDefault(), update());
   ["#lq", "#min", "#max", "#city", "#sort", "#group"].forEach((sel) => ($(sel).onchange = () => update()));
   $("#clear").onclick = () => go("/latest", type ? { type } : {});
   $("#alertme").onclick = () =>
-    go("/alerts", { type, q: $("#lq").value.trim(), min: $("#min").value, max: $("#max").value, city: $("#city").value });
+    go("/alerts", { type, part: model, q: $("#lq").value.trim(), min: $("#min").value, max: $("#max").value, city: $("#city").value });
   let offset = limit;
   if ($("#more"))
     $("#more").onclick = async () => {
@@ -655,7 +669,8 @@ async function pageAlerts(q) {
   if (token && !mine && !q.get("token")) localStorage.removeItem(ALERT_TOKEN_KEY);
   const type = q.get("type") || "";
   const partId = q.get("part") || "";
-  const parts = [...cat.gpus.map((g) => [g.id, g.name, "gpu"]), ...cat.cpus.map((c) => [c.id, c.name, "cpu"]), ...cat.specs.map((x) => [x.id, x.name, x.category])];
+  const parts = [...cat.gpus.map((g) => [g.id, g.name, "gpu"]), ...cat.cpus.map((c) => [c.id, c.name, "cpu"]), ...cat.specs.map((x) => [x.id, x.name, x.category]),
+    ...(cat.consoles || []).map((c) => [c.id, c.name, "console"])];
   const partOpts = (ty) => [["", t("anyModel")], ...parts.filter((x) => !ty || x[2] === ty).map(([id, name]) => [id, name])];
   const confirmed = q.get("confirmed");
   app.innerHTML = `
@@ -713,7 +728,7 @@ function alertListHtml(mine) {
       (a) => `<li><div class="grow"><strong>${esc(a.label)}</strong><br><small>${a.confirmed ? t("alertActive") : t("alertPending")}${
         a.lastSent ? ` · ${t("alertLastSent")} ${new Date(a.lastSent * 1000).toLocaleString(locale())}` : ""
       }</small></div>
-      <a class="btn ghost" href="#/latest?${new URLSearchParams(Object.entries({ type: a.partId ? "" : a.type || "", q: a.q || "", min: a.min ?? "", max: a.max ?? "", city: a.city || "" }).filter(([, v]) => v !== ""))}">${t("view")}</a>
+      <a class="btn ghost" href="#/latest?${new URLSearchParams(Object.entries({ type: a.type === "console" ? "console" : a.partId ? "" : a.type || "", model: a.type === "console" ? a.partId || "" : "", q: a.q || "", min: a.min ?? "", max: a.max ?? "", city: a.city || "" }).filter(([, v]) => v !== ""))}">${t("view")}</a>
       <button class="btn ghost" data-del="${a.id}" data-tok="${esc(a.token)}">✕ ${t("deleteAlert")}</button></li>`,
     )
     .join("")}</ul>`;

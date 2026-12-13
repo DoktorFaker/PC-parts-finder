@@ -2,10 +2,11 @@ import { GPUS, GPU_BY_ID, type Gpu } from "./data/gpus";
 import { CPUS, CPU_BY_ID, type Cpu } from "./data/cpus";
 import { GAMES } from "./data/games";
 import { SPEC_PARTS, type SpecPart } from "./data/storage";
+import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem } from "./lib/match";
-import { classify, classifyAny, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { classify, classifyAny, consoleById, crawlConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchVarle } from "./scrapers/varle";
@@ -29,6 +30,7 @@ interface ListingRow {
   flags: string;
   first_seen: number;
   last_seen: number;
+  posted_at?: number | null;
   details?: string | null;
 }
 
@@ -301,6 +303,9 @@ async function handleLatest(env: Env, url: URL) {
   const min = parseFloat(url.searchParams.get("min") ?? "") || 0;
   const city = url.searchParams.get("city");
   const all = url.searchParams.get("all") === "1";
+  const model = url.searchParams.get("model");
+  // Posted (or renewed) on skelbiu within this many days; 0 / missing = any age.
+  const days = Math.min(parseFloat(url.searchParams.get("days") ?? "") || 0, 365);
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "60", 10) || 60, 200);
   const offset = parseInt(url.searchParams.get("offset") ?? "0", 10) || 0;
   let sql = `SELECT * FROM listings WHERE kind = 'used' AND price <= ?1 AND price >= ?2`;
@@ -314,22 +319,32 @@ async function handleLatest(env: Env, url: URL) {
     binds.push(type);
     sql += ` AND category = ?${binds.length}`;
   }
+  if (model) {
+    binds.push(model);
+    sql += ` AND part_id = ?${binds.length}`;
+  }
+  if (days) {
+    binds.push(Math.floor(Date.now() / 1000 - days * 86400));
+    sql += ` AND COALESCE(posted_at, first_seen) >= ?${binds.length}`;
+  }
   for (const tok of q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     binds.push(`%${tok}%`);
     sql += ` AND (lower(title) LIKE ?${binds.length} OR lower(coalesce(details, '')) LIKE ?${binds.length})`;
   }
   binds.push(limit, offset);
-  const order = url.searchParams.get("sort") === "price" ? "price ASC" : "first_seen DESC, id DESC";
+  const order = url.searchParams.get("sort") === "price" ? "price ASC" : "COALESCE(posted_at, first_seen) DESC, id DESC";
   sql += ` ORDER BY ${order} LIMIT ?${binds.length - 1} OFFSET ?${binds.length}`;
   const [{ results }, stats] = await Promise.all([env.DB.prepare(sql).bind(...binds).all<ListingRow>(), statsByPart(env.DB)]);
   return json(
     {
       items: results.map((r) => {
-        const s = r.part_id ? stats.get(r.part_id) : undefined;
+        // Typical price makes no sense for a mixed bag (games + controllers, retro consoles).
+        const s = r.part_id && r.part_id !== "accessory" && r.part_id !== "retro" ? stats.get(r.part_id) : undefined;
         return {
           ...publicListing(r),
           category: r.category,
-          partName: partById(r.part_id ?? "")?.name ?? null,
+          partName: (partById(r.part_id ?? "") ?? consoleById(r.part_id ?? ""))?.name ?? null,
+          postedAt: r.posted_at ?? null,
           newMin: s?.newMin ?? null,
           usedMedian: s?.usedMedian ?? null,
           vsNewPct: s?.newMin ? Math.round((1 - r.price / s.newMin) * 100) : null,
@@ -353,7 +368,8 @@ async function handleRefresh(env: Env) {
     return json({ refreshedAt: last, saved: 0, skipped: true }, { maxAge: 0 });
   }
   await setMeta(env.DB, "refresh_attempt", String(now));
-  const saved = await crawlLatest(env.DB, 2, now);
+  let saved = await crawlLatest(env.DB, 2, now);
+  saved += (await crawlConsoles(env.DB, 0, now).catch(() => ({ saved: 0 }))).saved;
   await setMeta(env.DB, "last_refresh", String(now));
   return json({ refreshedAt: now, saved, skipped: false }, { maxAge: 0 });
 }
@@ -483,6 +499,7 @@ export default {
             cpus: CPUS.map(({ id, name, brand, score, socket }) => ({ id, name, brand, score, socket })),
             specs: SPEC_PARTS.map(({ id, name, category, type, gb }) => ({ id, name, category, type, gb })),
             games: GAMES.map(({ id, name, genre }) => ({ id, name, genre })),
+            consoles: [...CONSOLE_MODELS, ACCESSORY_MODEL].map(({ id, name, brand }) => ({ id, name, brand })),
           },
           { maxAge: 3600 },
         );

@@ -5,7 +5,8 @@
 // for listings first seen since the last check and sends one email with
 // the new matches. Every email has a link to manage / delete alerts.
 import type { Env } from "./scrape";
-import { partById } from "./scrape";
+import { consoleById, partById } from "./scrape";
+const anyPart = (id: string) => partById(id) ?? consoleById(id);
 
 export interface AlertInput {
   email: string;
@@ -131,7 +132,7 @@ const esc = (s: unknown) =>
 export function describeAlert(a: Pick<AlertRow, "q" | "type" | "part_id" | "min_price" | "max_price" | "city" | "lang">): string {
   const t = T[a.lang === "pl" ? "pl" : "en"];
   const parts: string[] = [];
-  const part = a.part_id ? partById(a.part_id) : null;
+  const part = a.part_id ? anyPart(a.part_id) : null;
   if (part) parts.push(part.name);
   else if (a.type) parts.push(a.type.toUpperCase());
   if (a.q) parts.push(`"${a.q}"`);
@@ -208,7 +209,7 @@ export async function createAlert(env: Env, input: AlertInput, origin: string) {
   const tok = token();
   const lang = input.lang === "pl" ? "pl" : "en";
   const num = (v: unknown) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-  const partId = input.partId && partById(input.partId) ? input.partId : null;
+  const partId = input.partId && anyPart(input.partId) ? input.partId : null;
   await env.DB.prepare(
     `INSERT INTO alerts (email, token, confirmed, q, type, part_id, min_price, max_price, city, lang, origin, created, last_checked)
      VALUES (?1, ?2, 0, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)`,

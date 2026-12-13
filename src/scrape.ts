@@ -1,10 +1,11 @@
 import { GPUS, GPU_BY_ID, gpuQuery } from "./data/gpus";
 import { CPUS, CPU_BY_ID, cpuQuery } from "./data/cpus";
-import { commonFlags, isWholeSystem, matchTitle, type AnyCategory } from "./lib/match";
+import { commonFlags, isWholeSystem, matchTitle, normalize, type AnyCategory } from "./lib/match";
 import { detectType, type PartType } from "./lib/categorize";
 import { SPEC_BY_ID, SPEC_PARTS, matchSpec } from "./data/storage";
 import type { RawListing } from "./scrapers/common";
-import { PAGE_SIZE, fetchLatestPage, searchSkelbiu } from "./scrapers/skelbiu";
+import { CONSOLE_CATEGORY, PAGE_SIZE, fetchLatestPage, parsePostedAge, searchSkelbiu } from "./scrapers/skelbiu";
+import { CONSOLE_BY_ID, classifyConsole } from "./data/consoles";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 import { ALERT_SCHEMA } from "./alerts";
@@ -14,6 +15,7 @@ export interface Env {
   ASSETS: Fetcher;
   SCRAPE_BATCH_SIZE?: string;
   DEEP_PAGES_PER_RUN?: string;
+  CONSOLE_PAGES_PER_RUN?: string;
   ADMIN_TOKEN?: string;
   /** Email alerts: a Resend API key (secret), or a Cloudflare send_email binding. */
   RESEND_API_KEY?: string;
@@ -93,10 +95,11 @@ export async function scrapeJob(job: Job) {
 export async function saveJob(db: D1Database, job: Job, listings: Classified[], okSources: string[], now: number) {
   const stmts: D1PreparedStatement[] = [];
   const upsert = db.prepare(
-    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)
+    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details, posted_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?16)
      ON CONFLICT(id) DO UPDATE SET kind=?3, category=?4, part_id=?5, title=?6, price=?7, city=?8, url=?9, image=?10,
-       posted=?11, in_stock=?12, flags=?13, last_seen=?14, details=COALESCE(?15, details)`,
+       posted=?11, in_stock=?12, flags=?13, last_seen=?14, details=COALESCE(?15, details),
+       posted_at=COALESCE(?16, posted_at)`,
   );
   for (const l of listings) {
     if (l.price === null) continue;
@@ -104,7 +107,7 @@ export async function saveJob(db: D1Database, job: Job, listings: Classified[], 
       upsert.bind(
         `${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price,
         l.city ?? null, l.url, l.image ?? null, l.posted ?? null, l.inStock === false ? 0 : 1,
-        l.flags.join(","), now, l.details ?? null,
+        l.flags.join(","), now, l.details ?? null, parsePostedAge(l.posted, now),
       ),
     );
   }
@@ -153,7 +156,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS listings (id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
     part_id TEXT, title TEXT NOT NULL, price REAL NOT NULL, city TEXT, url TEXT NOT NULL, image TEXT, posted TEXT,
     in_stock INTEGER NOT NULL DEFAULT 1, flags TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
-    details TEXT)`,
+    details TEXT, posted_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_part ON listings(part_id, kind, price)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen)`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -165,6 +168,8 @@ export function ensureSchema(db: D1Database) {
     .batch(SCHEMA.map((q) => db.prepare(q)))
     // Databases created before the "details" column existed: add it (fails harmlessly if present).
     .then(() => db.prepare(`ALTER TABLE listings ADD COLUMN details TEXT`).run().catch(() => null))
+    .then(() => db.prepare(`ALTER TABLE listings ADD COLUMN posted_at INTEGER`).run().catch(() => null))
+    .then(() => db.prepare(`CREATE INDEX IF NOT EXISTS idx_listings_posted ON listings(category, posted_at)`).run().catch(() => null))
     .catch((e) => {
     schemaReady = null;
     throw e;
@@ -218,9 +223,10 @@ export function classifyAny(raw: RawListing): Classified {
 /** Save listings found by crawling the skelbiu category (type detected from the title). */
 async function saveCrawled(db: D1Database, items: Classified[], now: number) {
   const upsert = db.prepare(
-    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13, ?14)
+    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details, posted_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13, ?14, ?15)
      ON CONFLICT(id) DO UPDATE SET price=?7, title=?6, posted=?11, image=?10, last_seen=?13, details=COALESCE(?14, details),
+       posted_at=COALESCE(?15, posted_at),
        category=CASE WHEN part_id IS NULL THEN ?4 ELSE category END,
        part_id=COALESCE(part_id, ?5),
        flags=CASE WHEN part_id IS NULL THEN ?12 ELSE flags END`,
@@ -229,7 +235,7 @@ async function saveCrawled(db: D1Database, items: Classified[], now: number) {
     .filter((l) => l.price !== null)
     .map((l) =>
       upsert.bind(`${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price, l.city ?? null,
-        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now, l.details ?? null),
+        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now, l.details ?? null, parsePostedAge(l.posted, now)),
     );
   // D1 batches are limited in size; 50 rows per batch is safe.
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
@@ -271,6 +277,41 @@ export async function crawlDeep(db: D1Database, pages: number, now: number) {
   return { saved: await saveCrawled(db, items, now), pagesRead, nextPage: page };
 }
 
+/** A listing from skelbiu's consoles section: always category "console", model from the title. */
+export function classifyConsoleListing(raw: RawListing): Classified {
+  const c = classifyConsole(raw.title);
+  // "su dėže" (with its box) is normal for consoles, so only broken ones count as junk here.
+  const broken = /\b(sugedus\w*|neveikian\w*|broken|for parts|dalims|daliai)\b/.test(normalize(raw.title));
+  const flags = [...new Set([...commonFlags(raw.title).filter((f) => f === "wanted"), ...c.flags, ...(broken ? ["junk"] : [])])];
+  if (raw.price === null) flags.push("no-price");
+  return { ...raw, category: "console", partId: c.partId, flags };
+}
+
+const CONSOLE_DEEP_START = 2;
+/**
+ * Consoles section (~2,600 ads, about a week of ads): page 1 every run, plus a few
+ * deeper pages per run walking through the whole section.
+ */
+export async function crawlConsoles(db: D1Database, deepPages: number, now: number) {
+  const items: Classified[] = (await fetchLatestPage(1, CONSOLE_CATEGORY)).map(classifyConsoleListing);
+  let page = parseInt((await getMeta(db, "console_page")) ?? "", 10) || CONSOLE_DEEP_START;
+  for (let i = 0; i < deepPages; i++) {
+    const found = await fetchLatestPage(page, CONSOLE_CATEGORY);
+    items.push(...found.map(classifyConsoleListing));
+    if (found.length < PAGE_SIZE || page >= DEEP_MAX_PAGE) {
+      page = CONSOLE_DEEP_START;
+      break;
+    }
+    page++;
+  }
+  await setMeta(db, "console_page", String(page));
+  return { saved: await saveCrawled(db, items, now), nextPage: page };
+}
+
+export function consoleById(id: string) {
+  return CONSOLE_BY_ID.get(id) ?? null;
+}
+
 /** Forget listings nobody has seen for 2 days (sold or removed). */
 export async function pruneOld(db: D1Database, now: number) {
   await db.prepare(`DELETE FROM listings WHERE last_seen < ?1`).bind(now - 2 * 86400).run();
@@ -298,6 +339,13 @@ export async function runBatch(env: Env, size?: number) {
   } catch (e) {
     errors.push(`deep: ${(e as Error).message}`);
   }
+  let consoles: Awaited<ReturnType<typeof crawlConsoles>> | null = null;
+  try {
+    consoles = await crawlConsoles(env.DB, parseInt(env.CONSOLE_PAGES_PER_RUN ?? "4", 10) || 4, now);
+    saved += consoles.saved;
+  } catch (e) {
+    errors.push(`consoles: ${(e as Error).message}`);
+  }
   for (const job of batch) {
     const r = await scrapeJob(job);
     errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
@@ -306,7 +354,7 @@ export async function runBatch(env: Env, size?: number) {
   }
   await pruneOld(env.DB, now);
   await setMeta(env.DB, "cursor", String((cursor + batch.length) % jobs.length));
-  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, saved, errors: errors.slice(0, 20) }));
+  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, consoleNextPage: consoles?.nextPage, saved, errors: errors.slice(0, 20) }));
   return { parts: batch.map((b) => b.partId), saved, errors };
 }
 

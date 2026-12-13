@@ -215,7 +215,7 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 @media (max-width: 520px) { .card.deal .imglink { width: 112px; flex-shrink: 0; } .card.deal .imglink img, .card.deal .imglink .noimg { width: 112px; height: 100%; } }
 /* latest filters & groups */
 .filterbox { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin: 6px 0 12px; }
-.filterbox summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.filterbox .fb-title { font-size: 1rem; margin: 4px 0 0; }
 .filters label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 0.9rem; }
 .filters label.check input { width: auto; min-height: 0; }
 .group h2 .small { font-size: 0.8rem; font-weight: 500; margin-left: 6px; }
@@ -232,3 +232,6 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 .alertlist li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
 .alertlist li .grow { flex: 1 1 200px; }
 .head-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.chips-row.small .chip-btn { font-size: 0.82rem; padding: 4px 10px; }
+.chips-row.age { align-items: center; }
+.chips-row.age .muted { font-size: 0.82rem; margin-right: 2px; white-space: nowrap; }

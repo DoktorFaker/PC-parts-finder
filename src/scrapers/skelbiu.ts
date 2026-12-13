@@ -8,6 +8,39 @@ import { abs, fetchPage, parsePrice, stripTags, type RawListing } from "./common
 
 const BASE = "https://m.skelbiu.lt";
 const CATEGORY = "/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/";
+/** Game consoles ("Žaidimų kompiuteriai" on skelbiu). */
+export const CONSOLE_CATEGORY = "/skelbimai/kompiuterija/kompiuteriai/zaidimu-kompiuteriai/";
+
+const LT_MONTHS = ["sausio", "vasario", "kovo", "balandzio", "geguzes", "birzelio", "liepos", "rugpjucio", "rugsejo", "spalio", "lapkricio", "gruodzio"];
+
+/**
+ * skelbiu shows when an ad was posted / last renewed as "prieš 5 min.", "prieš 2 val.",
+ * "prieš 1 d.", "vakar" or "gruodžio 09 d." (older). Turn it into a unix time.
+ */
+export function parsePostedAge(posted: string | undefined | null, now: number): number | null {
+  if (!posted) return null;
+  const t = posted.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const ago = t.match(/pries (\d+) ?(sek|min|val|d|sav|men)/);
+  if (ago) {
+    const n = parseInt(ago[1], 10);
+    const unit = { sek: 1, min: 60, val: 3600, d: 86400, sav: 7 * 86400, men: 30 * 86400 }[ago[2] as "min"];
+    return now - n * unit;
+  }
+  if (/\bvakar\b/.test(t)) return now - 86400;
+  if (/\bsiandien\b/.test(t)) return now - 3600;
+  const date = t.match(/(?:(\d{4}) ?m\.? )?([a-z]+) (\d{1,2}) ?d/);
+  if (date) {
+    const m = LT_MONTHS.indexOf(date[2]);
+    if (m >= 0) {
+      const today = new Date(now * 1000);
+      let year = date[1] ? parseInt(date[1], 10) : today.getUTCFullYear();
+      let ts = Date.UTC(year, m, parseInt(date[3], 10), 12) / 1000;
+      if (!date[1] && ts > now + 86400) ts = Date.UTC(--year, m, parseInt(date[3], 10), 12) / 1000;
+      return Math.floor(ts);
+    }
+  }
+  return null;
+}
 
 export function skelbiuSearchUrl(query: string, page = 1): string {
   const path = page > 1 ? `${CATEGORY}${page}` : CATEGORY;
@@ -100,13 +133,13 @@ export async function searchSkelbiuDeep(query: string, maxPages = 3): Promise<Ra
 }
 
 /** Newest listings of the whole category (orderBy=0 = newest first). */
-export function skelbiuLatestUrl(page = 1): string {
-  const path = page > 1 ? `${CATEGORY}${page}` : CATEGORY;
+export function skelbiuLatestUrl(page = 1, category = CATEGORY): string {
+  const path = page > 1 ? `${category}${page}` : category;
   return `${BASE}${path}?orderBy=0&mobile_version=1`;
 }
 
-export async function fetchLatestPage(page = 1): Promise<RawListing[]> {
-  return fetchListPage(skelbiuLatestUrl(page), page);
+export async function fetchLatestPage(page = 1, category = CATEGORY): Promise<RawListing[]> {
+  return fetchListPage(skelbiuLatestUrl(page, category), page);
 }
 
 export { PAGE_SIZE };
