@@ -14,10 +14,7 @@ export function skelbiuSearchUrl(query: string, page = 1): string {
   return `${BASE}${path}?keywords=${encodeURIComponent(query)}&mobile_version=1`;
 }
 
-/** Free-text search across all PC components (desktop and laptop parts), never whole computers. */
-export function skelbiuAnyUrl(query: string): string {
-  return `${BASE}/skelbimai/kompiuterija/kompiuteriu-komponentai/?keywords=${encodeURIComponent(query)}&mobile_version=1`;
-}
+
 
 export function parseSkelbiu(html: string): RawListing[] {
   const out: RawListing[] = [];
@@ -50,6 +47,19 @@ export function parseSkelbiu(html: string): RawListing[] {
   return out;
 }
 
-export async function searchSkelbiu(query: string, anyCategory = false): Promise<RawListing[]> {
-  return parseSkelbiu(await fetchHtml(anyCategory ? skelbiuAnyUrl(query) : skelbiuSearchUrl(query)));
+/** A full page has this many items; fewer means it was the last page. */
+const PAGE_SIZE = 24;
+
+/**
+ * Search the "desktop PC components" category only (never whole computers).
+ * Follows up to `maxPages` result pages for popular parts.
+ */
+export async function searchSkelbiu(query: string, maxPages = 2): Promise<RawListing[]> {
+  const out: RawListing[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const items = parseSkelbiu(await fetchHtml(skelbiuSearchUrl(query, page)));
+    out.push(...items);
+    if (items.length < PAGE_SIZE) break;
+  }
+  return out;
 }

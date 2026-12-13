@@ -221,7 +221,7 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
     }
   };
   const [used, varle, skytech] = await Promise.all([
-    safe("skelbiu", searchSkelbiu(q, true)),
+    safe("skelbiu", searchSkelbiu(q)),
     safe("varle", searchVarle(q)),
     safe("skytech", searchSkytech(q)),
   ]);

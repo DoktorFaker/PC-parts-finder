@@ -47,7 +47,7 @@ export function classify(raw: RawListing, category: Category): Classified {
 }
 
 const SOURCES: Array<{ name: RawListing["source"]; run: (q: string) => Promise<RawListing[]> }> = [
-  { name: "skelbiu", run: (q) => searchSkelbiu(q) },
+  { name: "skelbiu", run: (q) => searchSkelbiu(q) }, // up to 2 pages
   { name: "varle", run: searchVarle },
   { name: "skytech", run: searchSkytech },
 ];

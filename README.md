@@ -9,13 +9,13 @@ Works in any browser and can be installed on Android and iPhone ("Add to Home Sc
 
 | Site | What | How |
 |---|---|---|
-| [skelbiu.lt](https://www.skelbiu.lt) | Used offers (desktop PC components category) | Mobile search pages, HTML |
+| [skelbiu.lt](https://www.skelbiu.lt) | Used offers, only from [Kompiuterių komponentai → Stacionariems kompiuteriams](https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/) | Mobile search pages (up to 2 pages per part), HTML |
 | [varle.lt](https://www.varle.lt) | New offers | Search pages, product data attributes |
 | [skytech.lt](https://www.skytech.lt) | New offers | Search pages, HTML table |
 
 Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketplace** (needs login).
 
-The **Search** tab also does a live search on all three sites for anything else (RAM, motherboards, PSUs, SSDs).
+The **Search** tab also does a live search (same skelbiu category) on all three sites for anything else (RAM, motherboards, PSUs, SSDs).
 
 ### How listings are cleaned
 
@@ -39,7 +39,7 @@ A paid source like the HowManyFPS API could replace them later.
 
 - One **Cloudflare Worker** (`src/index.ts`): serves the website from `public/` (Static Assets) plus a JSON API under `/api/*`
 - **D1** (SQLite) database for listings (`schema.sql`)
-- **Cron trigger** every 15 minutes scrapes the next 10 parts, so all ~120 parts refresh about every 3 hours
+- **Cron trigger** every 15 minutes scrapes the next 8 parts, so all ~120 parts refresh about every 4 hours
   and each run stays under the free plan's 50 outgoing requests
 - Frontend: plain HTML/CSS/JS, no build step, installable PWA
 
