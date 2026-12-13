@@ -3,6 +3,7 @@ import { CPUS, CPU_BY_ID, type Cpu } from "./data/cpus";
 import { GAMES } from "./data/games";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
+import { isWholeSystem } from "./lib/match";
 import { classify, ensureSchema, getMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
@@ -228,9 +229,15 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
     const g = classify(r, "gpu");
     const c = classify(r, "cpu");
     const hit = g.partId ? g : c.partId ? c : null;
-    return { ...r, partId: hit?.partId ?? null, flags: (hit ?? g).flags.filter((f) => f !== "other-category") };
+    const flags = (hit ?? g).flags.filter((f) => f !== "other-category");
+    if (!flags.includes("system") && isWholeSystem(r.title, r.url)) flags.push("system");
+    return { ...r, partId: hit?.partId ?? null, flags };
   };
-  const all = [...used, ...varle, ...skytech].filter((r) => r.price !== null).map(tag);
+  // Parts only: complete PCs and laptops are dropped from live results.
+  const all = [...used, ...varle, ...skytech]
+    .filter((r) => r.price !== null)
+    .map(tag)
+    .filter((r) => !r.flags.includes("system"));
   const res = json(
     {
       query: q,

@@ -48,8 +48,19 @@ const GPU_M = buildMatchers(GPUS);
 const CPU_M = buildMatchers(CPUS);
 
 /** Listing types we never want in price stats. */
-const WANTED_OR_SWAP = /\b(perku|nupirk\w*|ieskau|supirk\w*|keiciu|mainau|keisiu|iesko|reikalinga|reikia)\b/;
-const WHOLE_SYSTEM = /\b(kompiuteris|kompiuteri\w*|nesiojam\w*|laptop|notebook|pc\s?build|zaidimu kompiuter\w*|sistemin\w* blok\w*|komplekt\w*)\b/;
+const WANTED_OR_SWAP = /\b(perku|nupirk\w*|ieskau|supirk\w*|superk\w*|keiciu|mainau|keisiu|iesko|reikalinga|reikia)\b/;
+/** Empty boxes and broken/for-parts items. */
+const JUNK = /\b(dezut\w*|dezes?|tuscia\w* dez\w*|sugedus\w*|neveikian\w*|broken|for parts|daliai|dalims)\b/;
+// Whole computers (not parts). "kompiuteriui"/"kompiuteriams" ("for a computer") are fine in part titles.
+const WHOLE_SYSTEM =
+  /\b(kompiuter(is|iai|i|ius)|nesiojam(as|ieji|i) kompiuter\w*|laptop\w*|notebook\w*|macbook|(gaming |zaidimu )?pc( build)?|stacionar\w* kompiuter\w*|sistemin\w* blok\w*|all in one|komplekt\w*)\b(?! dal\w*| komponent\w*)/;
+/** Shop URL paths that hold whole computers. */
+const SYSTEM_URL = /\/(stacionarus-kompiuteriai|nesiojami-kompiuteriai|kompiuteriai|zaidimu-kompiuteriai|mini-kompiuteriai|planset\w*)\//;
+
+/** True when a listing is a complete PC/laptop rather than a part. */
+export function isWholeSystem(title: string, url = ""): boolean {
+  return WHOLE_SYSTEM.test(normalize(title)) || SYSTEM_URL.test(url);
+}
 // "Radeon" alone is not a GPU word: Ryzen CPUs list "Radeon Graphics" (iGPU).
 const GPU_WORDS = /\b(rtx|gtx|rx \d{3,4}|geforce|vaizdo plok\w*|graphics card|arc [ab]\d{3})\b/;
 const CPU_WORDS = /\b(ryzen|core i[3579]|i[3579] \d|intel core|procesor\w*|cpu)\b/;
@@ -71,6 +82,7 @@ export function matchTitle(title: string, category: Category): MatchResult<Gpu |
   const t = normalize(title);
   const flags: string[] = [];
   if (WANTED_OR_SWAP.test(t)) flags.push("wanted");
+  if (JUNK.test(t)) flags.push("junk");
   if (WHOLE_SYSTEM.test(t)) flags.push("system");
   if (category === "gpu" && !IS_GPU_ITEM.test(t) && CPU_WORDS.test(t) && !GPU_WORDS.test(t)) flags.push("other-category");
   if (category === "cpu" && !IS_CPU_ITEM.test(t) && GPU_WORDS.test(t)) flags.push("other-category");

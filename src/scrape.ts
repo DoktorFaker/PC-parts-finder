@@ -1,6 +1,6 @@
 import { GPUS, GPU_BY_ID, gpuQuery } from "./data/gpus";
 import { CPUS, CPU_BY_ID, cpuQuery } from "./data/cpus";
-import { matchTitle, type Category } from "./lib/match";
+import { isWholeSystem, matchTitle, type Category } from "./lib/match";
 import type { RawListing } from "./scrapers/common";
 import { searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
@@ -37,6 +37,7 @@ export function classify(raw: RawListing, category: Category): Classified {
   const m = matchTitle(raw.title, category);
   const flags = [...m.flags];
   if (raw.price === null) flags.push("no-price");
+  if (!flags.includes("system") && isWholeSystem(raw.title, raw.url)) flags.push("system");
   // varle.lt URLs carry the shop category; skip PCs/laptops/coolers that mention the part.
   if (raw.source === "varle" && !flags.includes("other-category")) {
     const want = category === "gpu" ? "/vaizdo-plokstes/" : "/procesoriai/";

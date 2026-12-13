@@ -14,9 +14,9 @@ export function skelbiuSearchUrl(query: string, page = 1): string {
   return `${BASE}${path}?keywords=${encodeURIComponent(query)}&mobile_version=1`;
 }
 
-/** Free-text search across the whole site (not only components). */
+/** Free-text search across all PC components (desktop and laptop parts), never whole computers. */
 export function skelbiuAnyUrl(query: string): string {
-  return `${BASE}/skelbimai/?keywords=${encodeURIComponent(query)}&mobile_version=1`;
+  return `${BASE}/skelbimai/kompiuterija/kompiuteriu-komponentai/?keywords=${encodeURIComponent(query)}&mobile_version=1`;
 }
 
 export function parseSkelbiu(html: string): RawListing[] {

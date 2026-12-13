@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { matchTitle } from "../src/lib/match";
+import { isWholeSystem, matchTitle } from "../src/lib/match";
 import { parseSkelbiu } from "../src/scrapers/skelbiu";
 import { parseVarle } from "../src/scrapers/varle";
 import { parseSkytech } from "../src/scrapers/skytech";
@@ -199,5 +199,37 @@ describe("skytech model prefix", () => {
 describe("good-for labels", () => {
   it("calls an RTX 3060 a 1080p card", () => {
     expect(recommendedResolution(GPU_BY_ID.get("rtx-3060")!)).toBe("1080p");
+  });
+});
+
+describe("parts only, never whole PCs", () => {
+  const sys: string[] = [
+    "Žaidimų kompiuteris Ryzen 5 5600, RTX 3060",
+    "Kompiuteris i5-12400F RTX 4060",
+    "Stacionarus kompiuteris | RPC Gaming | AMD Ryzen 7 7800X3D | RX 7600",
+    "Gaming PC RTX 3070 Ti",
+    "Asus TUF Dash F15 laptop RTX 3060",
+    "Nešiojamas kompiuteris Lenovo Legion RTX 4060",
+  ];
+  it.each(sys)("%s is a whole system", (t) => expect(isWholeSystem(t)).toBe(true));
+  const parts: string[] = [
+    "Vaizdo plokštė kompiuteriui MSI RTX 3060 12GB",
+    "Procesorius AMD Ryzen 7 7800X3D",
+    "Kingston 16GB DDR4 3200 nešiojamam kompiuteriui",
+    "PC dalys: RTX 3060",
+    "Corsair RM750e 750W maitinimo blokas",
+  ];
+  it.each(parts)("%s is a part", (t) => expect(isWholeSystem(t)).toBe(false));
+  it("flags shop listings from computer categories", () => {
+    expect(isWholeSystem("Varlė Gaming Ryzen 7", "https://www.varle.lt/stacionarus-kompiuteriai/x--1.html")).toBe(true);
+    expect(isWholeSystem("Asus RTX 5060", "https://www.varle.lt/vaizdo-plokstes/x--2.html")).toBe(false);
+  });
+});
+
+describe("junk listings", () => {
+  it("hides boxes, broken cards and bulk buyers", () => {
+    expect(matchTitle("Dezutes nuo Rtx3060ti. Rtx3070. Rtx3080.", "gpu").flags).toContain("junk");
+    expect(matchTitle("Superku sugedusias vaizdo kortas (Gpu)", "gpu").flags).toContain("wanted");
+    expect(matchTitle("Zotac Geforce Rtx 3070 Ti 8gb", "gpu").flags).toEqual([]);
   });
 });
