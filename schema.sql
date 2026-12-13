@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS listings (
   in_stock    INTEGER NOT NULL DEFAULT 1,
   flags       TEXT NOT NULL DEFAULT '',  -- comma list: multi, outlier
   first_seen  INTEGER NOT NULL,          -- unix seconds
-  last_seen   INTEGER NOT NULL
+  last_seen   INTEGER NOT NULL,
+  details     TEXT                       -- description snippet (skelbiu), searched by the search box
 );
 CREATE INDEX IF NOT EXISTS idx_listings_part ON listings(part_id, kind, price);
 CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen);

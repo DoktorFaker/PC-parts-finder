@@ -4,7 +4,7 @@ import { commonFlags, isWholeSystem, matchTitle, type AnyCategory } from "./lib/
 import { detectType, type PartType } from "./lib/categorize";
 import { SPEC_BY_ID, SPEC_PARTS, matchSpec } from "./data/storage";
 import type { RawListing } from "./scrapers/common";
-import { fetchLatestPage, searchSkelbiu } from "./scrapers/skelbiu";
+import { PAGE_SIZE, fetchLatestPage, searchSkelbiu } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 
@@ -12,6 +12,7 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   SCRAPE_BATCH_SIZE?: string;
+  DEEP_PAGES_PER_RUN?: string;
   ADMIN_TOKEN?: string;
 }
 
@@ -87,10 +88,10 @@ export async function scrapeJob(job: Job) {
 export async function saveJob(db: D1Database, job: Job, listings: Classified[], okSources: string[], now: number) {
   const stmts: D1PreparedStatement[] = [];
   const upsert = db.prepare(
-    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)
+    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)
      ON CONFLICT(id) DO UPDATE SET kind=?3, category=?4, part_id=?5, title=?6, price=?7, city=?8, url=?9, image=?10,
-       posted=?11, in_stock=?12, flags=?13, last_seen=?14`,
+       posted=?11, in_stock=?12, flags=?13, last_seen=?14, details=COALESCE(?15, details)`,
   );
   for (const l of listings) {
     if (l.price === null) continue;
@@ -98,12 +99,13 @@ export async function saveJob(db: D1Database, job: Job, listings: Classified[], 
       upsert.bind(
         `${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price,
         l.city ?? null, l.url, l.image ?? null, l.posted ?? null, l.inStock === false ? 0 : 1,
-        l.flags.join(","), now,
+        l.flags.join(","), now, l.details ?? null,
       ),
     );
   }
-  // Listings for this part that a working source no longer shows are gone (sold / removed).
-  for (const src of okSources) {
+  // Shop listings for this part that a working shop no longer shows are gone.
+  // skelbiu listings are kept: the full-category crawl revisits them and old ones expire.
+  for (const src of okSources.filter((x) => x !== "skelbiu")) {
     stmts.push(
       db.prepare(`DELETE FROM listings WHERE part_id = ?1 AND source = ?2 AND last_seen < ?3`).bind(job.partId, src, now),
     );
@@ -145,14 +147,19 @@ export function median(xs: number[]): number {
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS listings (id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL,
     part_id TEXT, title TEXT NOT NULL, price REAL NOT NULL, city TEXT, url TEXT NOT NULL, image TEXT, posted TEXT,
-    in_stock INTEGER NOT NULL DEFAULT 1, flags TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL)`,
+    in_stock INTEGER NOT NULL DEFAULT 1, flags TEXT NOT NULL DEFAULT '', first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
+    details TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_part ON listings(part_id, kind, price)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_seen ON listings(last_seen)`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 ];
 let schemaReady: Promise<unknown> | null = null;
 export function ensureSchema(db: D1Database) {
-  schemaReady ??= db.batch(SCHEMA.map((q) => db.prepare(q))).catch((e) => {
+  schemaReady ??= db
+    .batch(SCHEMA.map((q) => db.prepare(q)))
+    // Databases created before the "details" column existed: add it (fails harmlessly if present).
+    .then(() => db.prepare(`ALTER TABLE listings ADD COLUMN details TEXT`).run().catch(() => null))
+    .catch((e) => {
     schemaReady = null;
     throw e;
   });
@@ -176,31 +183,91 @@ const TRACKED = new Set<PartType>(["gpu", "cpu", "ram", "ssd", "hdd"]);
 /** Classify a listing whose type we don't know yet (from the "latest" crawl). */
 export function classifyAny(raw: RawListing): Classified {
   const type = detectType(raw.title);
-  if (TRACKED.has(type)) return classify(raw, type as AnyCategory);
+  // The title names the type but not the model ("Parduodu vaizdo plokštę"): look in the description.
+  const withDetails = (cat: AnyCategory): Classified => {
+    const c = classify({ ...raw, title: `${raw.title} ${raw.details}` }, cat);
+    // A description often lists other parts; only trust a single clear match.
+    const partId = c.flags.includes("multi") ? null : c.partId;
+    return { ...c, title: raw.title, partId, flags: c.flags.filter((f) => f !== "multi") };
+  };
+  if (TRACKED.has(type)) {
+    const c = classify(raw, type as AnyCategory);
+    return c.partId || !raw.details ? c : withDetails(type as AnyCategory);
+  }
+  // Title says nothing useful ("Parduodu", "Vaizdo plokštė"): try the description too.
+  if (type === "other" && raw.details) {
+    const t2 = detectType(raw.details);
+    if (TRACKED.has(t2)) return withDetails(t2 as AnyCategory);
+    if (t2 !== "other") {
+      const flags = commonFlags(raw.title);
+      if (raw.price === null) flags.push("no-price");
+      return { ...raw, category: t2, partId: null, flags };
+    }
+  }
   const flags = commonFlags(raw.title);
   if (raw.price === null) flags.push("no-price");
   return { ...raw, category: type, partId: null, flags };
+}
+
+/** Save listings found by crawling the skelbiu category (type detected from the title). */
+async function saveCrawled(db: D1Database, items: Classified[], now: number) {
+  const upsert = db.prepare(
+    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen, details)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13, ?14)
+     ON CONFLICT(id) DO UPDATE SET price=?7, title=?6, posted=?11, image=?10, last_seen=?13, details=COALESCE(?14, details),
+       category=CASE WHEN part_id IS NULL THEN ?4 ELSE category END,
+       part_id=COALESCE(part_id, ?5),
+       flags=CASE WHEN part_id IS NULL THEN ?12 ELSE flags END`,
+  );
+  const stmts = items
+    .filter((l) => l.price !== null)
+    .map((l) =>
+      upsert.bind(`${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price, l.city ?? null,
+        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now, l.details ?? null),
+    );
+  // D1 batches are limited in size; 50 rows per batch is safe.
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return stmts.length;
 }
 
 /** Read the newest listings of the whole skelbiu desktop-components category. */
 export async function crawlLatest(db: D1Database, pages: number, now: number) {
   const items: Classified[] = [];
   for (let p = 1; p <= pages; p++) items.push(...(await fetchLatestPage(p)).map(classifyAny));
-  const upsert = db.prepare(
-    `INSERT INTO listings (id, source, kind, category, part_id, title, price, city, url, image, posted, in_stock, flags, first_seen, last_seen)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13)
-     ON CONFLICT(id) DO UPDATE SET price=?7, title=?6, posted=?11, image=?10, last_seen=?13`,
-  );
-  const stmts = items
-    .filter((l) => l.price !== null)
-    .map((l) =>
-      upsert.bind(`${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price, l.city ?? null,
-        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now),
-    );
-  if (stmts.length) await db.batch(stmts);
-  // Forget listings nobody has seen for 4 days (sold, removed, or pushed off the feed).
-  await db.prepare(`DELETE FROM listings WHERE last_seen < ?1`).bind(now - 4 * 86400).run();
-  return stmts.length;
+  return saveCrawled(db, items, now);
+}
+
+/** First page of the deep crawl: pages before it are read every run by crawlLatest. */
+const DEEP_START = 3;
+const DEEP_MAX_PAGE = 400;
+
+/**
+ * Walk through EVERY page of the skelbiu category, a few pages per run, so
+ * listings that keyword search misses ("Parduodu vaizdo plokštę", odd spellings)
+ * are found too. A full pass of ~123 pages (8 per run) takes about 4 hours.
+ */
+export async function crawlDeep(db: D1Database, pages: number, now: number) {
+  let page = parseInt((await getMeta(db, "deep_page")) ?? String(DEEP_START), 10) || DEEP_START;
+  const items: Classified[] = [];
+  let pagesRead = 0;
+  for (let i = 0; i < pages; i++) {
+    const found = await fetchLatestPage(page);
+    pagesRead++;
+    items.push(...found.map(classifyAny));
+    if (found.length < PAGE_SIZE || page >= DEEP_MAX_PAGE) {
+      page = DEEP_START; // reached the last page: start a new pass
+      await setMeta(db, "deep_last_pass", String(now));
+      break;
+    }
+    page++;
+  }
+  await setMeta(db, "deep_page", String(page));
+  return { saved: await saveCrawled(db, items, now), pagesRead, nextPage: page };
+}
+
+/** Forget listings nobody has seen for 2 days (sold or removed). */
+export async function pruneOld(db: D1Database, now: number) {
+  await db.prepare(`DELETE FROM listings WHERE last_seen < ?1`).bind(now - 2 * 86400).run();
 }
 
 /** Scrape the next batch of parts (rotating through all of them over several runs). */
@@ -218,14 +285,22 @@ export async function runBatch(env: Env, size?: number) {
   } catch (e) {
     errors.push(`latest: ${(e as Error).message}`);
   }
+  let deep: Awaited<ReturnType<typeof crawlDeep>> | null = null;
+  try {
+    deep = await crawlDeep(env.DB, parseInt(env.DEEP_PAGES_PER_RUN ?? "8", 10) || 8, now);
+    saved += deep.saved;
+  } catch (e) {
+    errors.push(`deep: ${(e as Error).message}`);
+  }
   for (const job of batch) {
     const r = await scrapeJob(job);
     errors.push(...r.errors.map((e) => `${job.partId} ${e}`));
     await saveJob(env.DB, job, r.listings, r.okSources, now);
     saved += r.listings.length;
   }
+  await pruneOld(env.DB, now);
   await setMeta(env.DB, "cursor", String((cursor + batch.length) % jobs.length));
-  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), saved, errors: errors.slice(0, 20) }));
+  await setMeta(env.DB, "last_run", JSON.stringify({ at: now, parts: batch.map((b) => b.partId), deepNextPage: deep?.nextPage, saved, errors: errors.slice(0, 20) }));
   return { parts: batch.map((b) => b.partId), saved, errors };
 }
 

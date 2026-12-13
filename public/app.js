@@ -136,6 +136,7 @@ function dealCard(d) {
     <div class="body">
       ${link ? `<a class="part" href="${link}">${esc(label)}</a>` : `<span class="part muted">${esc(label)}</span>`}
       <h3>${esc(d.title)}</h3>
+      ${d.details ? `<p class="details">${esc(d.details)}</p>` : ""}
       <div class="price">${eur(d.price)}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>

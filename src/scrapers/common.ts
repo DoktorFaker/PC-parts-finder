@@ -3,6 +3,8 @@ export interface RawListing {
   sourceId: string;
   kind: "used" | "new";
   title: string;
+  /** Short description snippet shown in the list (skelbiu only) */
+  details?: string;
   price: number | null;
   url: string;
   image?: string;
@@ -19,13 +21,18 @@ export const BROWSER_HEADERS: Record<string, string> = {
 };
 
 export async function fetchHtml(url: string): Promise<string> {
+  return (await fetchPage(url)).html;
+}
+
+/** Like fetchHtml, but also returns the URL after redirects. */
+export async function fetchPage(url: string): Promise<{ html: string; finalUrl: string }> {
   const res = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow" });
   if (!res.ok) throw new Error(`${new URL(url).host} answered HTTP ${res.status}`);
   const html = await res.text();
   if (/<title>\s*(Just a moment|Attention Required)/i.test(html)) {
     throw new Error(`${new URL(url).host} showed a bot check`);
   }
-  return html;
+  return { html, finalUrl: res.url || url };
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " ", euro: "€" };

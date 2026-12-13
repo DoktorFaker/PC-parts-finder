@@ -16,6 +16,10 @@ Works in any browser and can be installed on Android and iPhone ("Add to Home Sc
 
 Not included: **pigu.lt** (shows a Cloudflare bot check) and **Facebook Marketplace** (needs login).
 
+- **Deep crawl**: besides keyword searches, every run reads 8 more pages of the whole skelbiu category,
+  walking through all ~123 pages about every 4 hours, so listings with odd titles ("Parduodu", "3060ti") are found too.
+  When a title doesn't name the model, the description snippet is used. Searches also try joined/split spellings
+  ("rtx3060ti" and "rtx 3060 ti"), and the search box looks in descriptions as well as titles.
 - **Latest**: every 15 minutes the newest 2 pages of the skelbiu category (sorted newest first, `orderBy=0`) are read,
   and each listing is sorted into a type by its title (`src/lib/categorize.ts`).
 - **Prices**: GPUs and CPUs by model; RAM, SSDs and HDDs grouped by type and size (`src/data/storage.ts`), compared per GB.

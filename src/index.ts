@@ -6,7 +6,7 @@ import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem } from "./lib/match";
 import { classify, ensureSchema, getMeta, median, partById, runBatch, type Env } from "./scrape";
-import { searchSkelbiu } from "./scrapers/skelbiu";
+import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { searchVarle } from "./scrapers/varle";
 import { searchSkytech } from "./scrapers/skytech";
 import type { RawListing } from "./scrapers/common";
@@ -27,6 +27,7 @@ interface ListingRow {
   flags: string;
   first_seen: number;
   last_seen: number;
+  details?: string | null;
 }
 
 const json = (data: unknown, init: ResponseInit & { maxAge?: number } = {}) =>
@@ -162,6 +163,7 @@ function publicListing(r: ListingRow) {
     kind: r.kind,
     partId: r.part_id,
     title: r.title,
+    details: r.details ?? null,
     price: r.price,
     city: r.city,
     url: r.url,
@@ -248,7 +250,7 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
     }
   };
   const [used, varle, skytech] = await Promise.all([
-    safe("skelbiu", searchSkelbiu(q)),
+    safe("skelbiu", searchSkelbiuDeep(q, 3)),
     safe("varle", searchVarle(q)),
     safe("skytech", searchSkytech(q)),
   ]);
@@ -283,7 +285,13 @@ async function handleLive(url: URL, ctx: ExecutionContext) {
  */
 async function handleLatest(env: Env, url: URL) {
   const type = url.searchParams.get("type");
-  const q = (url.searchParams.get("q") ?? "").trim().toLowerCase().slice(0, 80);
+  // "rtx3060ti" -> "rtx 3060 ti", so it also finds "RTX 3060 Ti" (every word must appear somewhere).
+  const q = (url.searchParams.get("q") ?? "")
+    .trim()
+    .toLowerCase()
+    .slice(0, 80)
+    .replace(/([a-z])(\d)/g, "$1 $2")
+    .replace(/(\d)(ti|super|xt|xtx|gb|tb)\b/g, "$1 $2");
   const max = parseFloat(url.searchParams.get("max") ?? "") || 1e9;
   const all = url.searchParams.get("all") === "1";
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "60", 10) || 60, 200);
@@ -297,7 +305,7 @@ async function handleLatest(env: Env, url: URL) {
   }
   for (const tok of q.split(/\s+/).filter(Boolean).slice(0, 6)) {
     binds.push(`%${tok}%`);
-    sql += ` AND lower(title) LIKE ?${binds.length}`;
+    sql += ` AND (lower(title) LIKE ?${binds.length} OR lower(coalesce(details, '')) LIKE ?${binds.length})`;
   }
   binds.push(limit, offset);
   const order = url.searchParams.get("sort") === "price" ? "price ASC" : "first_seen DESC, id DESC";

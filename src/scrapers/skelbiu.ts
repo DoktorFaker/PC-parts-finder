@@ -4,7 +4,7 @@
 //     <div class="title">..</div> <div class="price">690 €</div>
 //     <div class="second-line">Vilnius, prieš 3 val.</div>
 //     <img src="https://skelbiu-img.dgn.lt/...jpg"> <div class="param">Būklė: Naudota</div>
-import { abs, fetchHtml, parsePrice, stripTags, type RawListing } from "./common";
+import { abs, fetchPage, parsePrice, stripTags, type RawListing } from "./common";
 
 const BASE = "https://m.skelbiu.lt";
 const CATEGORY = "/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/";
@@ -13,8 +13,6 @@ export function skelbiuSearchUrl(query: string, page = 1): string {
   const path = page > 1 ? `${CATEGORY}${page}` : CATEGORY;
   return `${BASE}${path}?keywords=${encodeURIComponent(query)}&mobile_version=1`;
 }
-
-
 
 export function parseSkelbiu(html: string): RawListing[] {
   const out: RawListing[] = [];
@@ -30,6 +28,7 @@ export function parseSkelbiu(html: string): RawListing[] {
     const second = stripTags(block.match(/<div class="second-line">([\s\S]*?)<\/div>/)?.[1] ?? "");
     const [city, ...rest] = second.split(",");
     const image = block.match(/<img[^>]+src="(https?:\/\/[^"]+)"/)?.[1];
+    const details = stripTags(block.match(/<div class="first-dataline">([\s\S]*?)<\/div>/)?.[1] ?? "").slice(0, 400);
     const condition = stripTags(block.match(/<div class="param">([\s\S]*?)<\/div>/)?.[1] ?? "");
     if (!title) continue;
     out.push({
@@ -37,6 +36,7 @@ export function parseSkelbiu(html: string): RawListing[] {
       sourceId: id,
       kind: /nauja/i.test(condition) ? "new" : "used",
       title,
+      details: details || undefined,
       price,
       url: abs(BASE, href).replace("://m.skelbiu.lt", "://www.skelbiu.lt"),
       image,
@@ -45,6 +45,16 @@ export function parseSkelbiu(html: string): RawListing[] {
     });
   }
   return out;
+}
+
+/**
+ * skelbiu answers a page number past the end by redirecting to page 1.
+ * Treat that as "no more pages" instead of reading page 1 again.
+ */
+async function fetchListPage(url: string, page: number): Promise<RawListing[]> {
+  const { html, finalUrl } = await fetchPage(url);
+  if (page > 1 && !new URL(finalUrl).pathname.endsWith(`/${page}`)) return [];
+  return parseSkelbiu(html);
 }
 
 /** A full page has this many items; fewer means it was the last page. */
@@ -57,9 +67,34 @@ const PAGE_SIZE = 24;
 export async function searchSkelbiu(query: string, maxPages = 2): Promise<RawListing[]> {
   const out: RawListing[] = [];
   for (let page = 1; page <= maxPages; page++) {
-    const items = parseSkelbiu(await fetchHtml(skelbiuSearchUrl(query, page)));
+    const items = await fetchListPage(skelbiuSearchUrl(query, page), page);
     out.push(...items);
     if (items.length < PAGE_SIZE) break;
+  }
+  return out;
+}
+
+/**
+ * Sellers write the same part many ways: "RTX3060Ti", "rtx 3060 ti", "3060-ti".
+ * skelbiu matches whole words, so we also try the joined and split spellings.
+ */
+export function queryVariants(query: string): string[] {
+  const q = query.trim().toLowerCase().replace(/\s+/g, " ");
+  const split = q.replace(/([a-z])(\d)/g, "$1 $2").replace(/(\d)(ti|super|xt|xtx|gb|tb)\b/g, "$1 $2");
+  const joined = split.replace(/\b(rtx|gtx|rx|ddr) (\d)/g, "$1$2").replace(/(\d) (ti|super|xt|xtx|gb|tb)\b/g, "$1$2");
+  return [...new Set([q, split, joined])];
+}
+
+/** Live search: every spelling variant, up to `maxPages` pages each, without duplicates. */
+export async function searchSkelbiuDeep(query: string, maxPages = 3): Promise<RawListing[]> {
+  const seen = new Set<string>();
+  const out: RawListing[] = [];
+  for (const v of queryVariants(query)) {
+    for (const item of await searchSkelbiu(v, maxPages)) {
+      if (seen.has(item.sourceId)) continue;
+      seen.add(item.sourceId);
+      out.push(item);
+    }
   }
   return out;
 }
@@ -71,5 +106,7 @@ export function skelbiuLatestUrl(page = 1): string {
 }
 
 export async function fetchLatestPage(page = 1): Promise<RawListing[]> {
-  return parseSkelbiu(await fetchHtml(skelbiuLatestUrl(page)));
+  return fetchListPage(skelbiuLatestUrl(page), page);
 }
+
+export { PAGE_SIZE };
