@@ -28,7 +28,13 @@ export async function fetchVintedPage(country: string, path: string): Promise<Ra
     throw new Error(`vinted.${country} showed a bot check`);
   }
   const items = parseVintedHtml(html, country);
-  if (!items.length) throw new Error(`vinted.${country}: page loaded but no items found (${html.length} bytes)`);
+  if (!items.length) {
+    // Show a little of the page around the first item link, so the parser can be fixed.
+    const i = html.search(/items\/\d{6,}/);
+    const j = html.search(/amount/);
+    const near = (k: number) => (k < 0 ? "-" : html.slice(Math.max(0, k - 250), k + 250).replace(/\s+/g, " "));
+    throw new Error(`vinted.${country}: page loaded but no items found (${html.length} bytes) LINK[${near(i)}] PRICE[${near(j)}]`);
+  }
   return items;
 }
 

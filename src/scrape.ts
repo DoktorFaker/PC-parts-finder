@@ -346,8 +346,13 @@ export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
   await ensureSchema(env.DB);
   const d = new Date(now * 1000);
   const last = parseInt((await getMeta(env.DB, "vinted_last")) ?? "0", 10) || 0;
-  const due = ([4, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 15) || last === 0;
-  if (!due || now - last < 3600) return null;
+  // While the first runs read nothing, try again (at most 3 times, 15 min apart) so a fix can be checked.
+  const prev = JSON.parse((await getMeta(env.DB, "vinted_run")) ?? "null") as { found?: number } | null;
+  const retries = parseInt((await getMeta(env.DB, "vinted_retries")) ?? "0", 10) || 0;
+  const retry = prev?.found === 0 && retries < 3 && now - last >= 600;
+  const due = ([4, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 15 && now - last >= 3600) || last === 0 || retry;
+  if (!due) return null;
+  if (retry) await setMeta(env.DB, "vinted_retries", String(retries + 1));
   await setMeta(env.DB, "vinted_last", String(now));
   const errors: string[] = [];
   const items: Classified[] = [];
