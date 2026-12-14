@@ -119,7 +119,7 @@ function safeUrl(href, base = SKELBIU) {
   }
 }
 
-function makeOffer({ title, price, city = "", url = "", postedText = "", type = "", consolePage = false, now, srcId = "", source = "" }) {
+function makeOffer({ title, price, city = "", url = "", postedText = "", type = "", consolePage = false, now, srcId = "", source = "", image = "" }) {
   title = clean(title).slice(0, 200);
   if (!title || title.length < 3) return null;
   const postedAt = parsePosted(postedText, now);
@@ -138,7 +138,20 @@ function makeOffer({ title, price, city = "", url = "", postedText = "", type = 
     importedAt: now,
     category,
     partId: null,
+    image: safeImage(image),
   };
+}
+
+/** Only https pictures (http ones would be blocked as mixed content). */
+function safeImage(src) {
+  src = String(src || "").trim().split(/\s+/)[0];
+  if (src.startsWith("//")) src = `https:${src}`;
+  try {
+    const u = new URL(src);
+    return u.protocol === "https:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 function hostOf(url) {
@@ -157,6 +170,17 @@ function hash(s) {
 
 // ---------- HTML (a saved skelbiu page, or any page with listings) ----------
 const LISTING_LINK = /skelbiu\.lt\/skelbimai\/.+-\d{5,}\.html|^\/skelbimai\/.+-\d{5,}\.html/;
+
+/** The listing's picture (lazy-loaded pages keep it in data-src). */
+function imgOf(el) {
+  for (const img of el?.querySelectorAll?.("img") || []) {
+    for (const a of ["data-src", "data-original", "data-lazy", "srcset", "src"]) {
+      const v = img.getAttribute(a);
+      if (v && /^(https?:)?\/\//.test(v.trim()) && !/\.svg(\?|$)|icon|logo|blank|placeholder/i.test(v)) return v;
+    }
+  }
+  return "";
+}
 
 export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
   const doc = new DOMParser().parseFromString(html, "text/html");
@@ -191,7 +215,7 @@ export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
     const price = parseEur(textOf(el.querySelector(".adsPrice, .price, [class*='price'], [class*='Price']")) || text);
     const second = textOf(el.querySelector(".adsCity, .second-line, .second-dataline, [class*='location'], [class*='city'], [class*='City']")) || text;
     const when = textOf(el.querySelector(".adsDate, .second-line, .second-dataline, [class*='date'], [class*='Date']")) || text;
-    push(makeOffer({ title, price, city: findCity(second) || findCity(text), url, postedText: when, consolePage, now }));
+    push(makeOffer({ title, price, city: findCity(second) || findCity(text), url, postedText: when, consolePage, now, image: imgOf(el) }));
   }
   if (out.length) return out;
 
@@ -205,7 +229,7 @@ export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
     const price = parseEur(text);
     if (price == null && !LISTING_LINK.test(href)) continue;
     const title = textOf(a) || a.getAttribute("title") || textOf(box.querySelector("h2, h3, [class*='title']"));
-    push(makeOffer({ title, price, city: findCity(text), url: safeUrl(href, base), postedText: text, consolePage, now }));
+    push(makeOffer({ title, price, city: findCity(text), url: safeUrl(href, base), postedText: text, consolePage, now, image: imgOf(box) }));
   }
   if (out.length) return out;
 
@@ -269,6 +293,7 @@ export function parseJson(text, now = Math.floor(Date.now() / 1000)) {
       title, price, city: r.city ?? r.miestas ?? r.location ?? "", url: safeUrl(r.url ?? r.link ?? r.href ?? ""),
       postedText: String(r.posted ?? r.date ?? ""), type: r.category ?? r.type, now,
       srcId: r.id != null ? String(r.id) : "", source: typeof r.source === "string" ? r.source : "",
+      image: r.image ?? r.imageUrl ?? r.img ?? r.thumbnail ?? r.picture ?? "",
     });
     if (o && !seen.has(o.id)) (seen.add(o.id), out.push(o));
   }
@@ -408,6 +433,8 @@ async function compareOffers(list) {
 // ---------- offers synced to the site (KV), shown on every device ----------
 const CLOUD_KEY = "cloudOffers";
 const CLOUD_AT = "cloudOffersAt";
+// Bump when the parsing of synced offers changes, so the stored copy is read again.
+const CLOUD_PARSE = "3";
 
 export function loadCloud() {
   try {
@@ -427,7 +454,7 @@ export async function refreshCloud(now = Math.floor(Date.now() / 1000)) {
   if (!r.ok) throw new Error(`offers ${r.status}`);
   const savedAt = r.headers.get("x-saved-at") || "";
   const text = await r.text();
-  const stamp = savedAt && savedAt !== "0" ? savedAt : `${text.length}:${hash(text)}`;
+  const stamp = `${CLOUD_PARSE}|${savedAt && savedAt !== "0" ? savedAt : `${text.length}:${hash(text)}`}`;
   if (stamp === localStorage.getItem(CLOUD_AT)) return false;
   let list = parseJson(text, now).map((o) => ({ ...o, imported: true, cloud: true, importedAt: Number(savedAt) || now }));
   try {
