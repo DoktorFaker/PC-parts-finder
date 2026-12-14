@@ -327,6 +327,19 @@ export function clearImported() {
   localStorage.removeItem(STORE_KEY);
 }
 
+/** Imported / synced offers above this price are almost always mistakes or not parts. */
+export const MAX_PART_PRICE = 3500;
+// Words that mark an "other" listing as computer stuff after all (brands, part names, LT words).
+const PC_HINT =
+  /\b(pc|kompiuter\w*|komponent\w*|intel|amd|nvidia|geforce|radeon|ryzen|core i\d|xeon|ssd|hdd|nvme|m\.?2|sata|ddr\d?|ram|dimm|so-?dimm|gpu|cpu|psu|wd|western digital|seagate|samsung|kingston|crucial|corsair|g\.?skill|asus|msi|gigabyte|asrock|evga|zotac|sapphire|noctua|be quiet|nzxt|lian li|fractal|cooler master|thermaltake|deepcool|arctic|seasonic|aio|atx|itx|pcie|pci-e|nas|synology|raid|lga\s?\d+|am[345]\b|plok\w*|procesor\w*|atmint\w*|ausint\w*|ventiliator\w*|korpus\w*|maitinimo|diskas|diskai|disk\w*|playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*|pultel\w*|joystick|gamepad)\b/i;
+
+/** Hide listings that are clearly not PC parts or consoles (services, cars, jobs…) and price outliers. */
+export function looksLikePart(o) {
+  if (o.price != null && o.price > MAX_PART_PRICE) return false;
+  if ((o.category || "other") !== "other") return true;
+  return PC_HINT.test(fold(o.title));
+}
+
 /** Imported offers that pass the Latest page's filters. */
 export function filterImported(list, { type = "", text = "", min = "", max = "", city = "", days = "0", now = Math.floor(Date.now() / 1000) } = {}) {
   // Callers pass days only when the person picked an age themselves, so imports are never hidden by the default.
@@ -335,6 +348,7 @@ export function filterImported(list, { type = "", text = "", min = "", max = "",
   const hi = max === "" ? null : Number(max);
   const since = days && days !== "0" ? now - Number(days) * 86400 : null;
   return list.filter((o) => {
+    if (!looksLikePart(o)) return false;
     if (type && o.category !== type) return false;
     if (lo != null && !(o.price >= lo)) return false;
     if (hi != null && !(o.price != null && o.price <= hi)) return false;
