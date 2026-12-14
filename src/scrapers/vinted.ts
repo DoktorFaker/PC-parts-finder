@@ -43,6 +43,18 @@ export function parseVintedHtml(html: string, country: string): RawListing[] {
   const out = new Map<string, RawListing>();
   const toEur = (n: number, cur: string) => (/pln|zł/i.test(cur) ? Math.round((n / PLN_PER_EUR) * 100) / 100 : n);
 
+  // 0) <img src="…" alt="RTX 3060, prekių ženklas: MSI, būklė: Gera, 300.00 €, 315.70 €" data-testid="product-item-id-123--image--img">
+  for (const m of html.matchAll(/<img\b[^>]*data-testid="product-item-id-(\d+)--image--img"[^>]*>/g)) {
+    const tag = m[0];
+    const label = decode(tag.match(/\balt="([^"]*)"/)?.[1] ?? "");
+    const title = label.split(/,\s*[^,:]{2,30}:\s/)[0].trim();
+    const pm = label.match(/(\d[\d\s]*(?:[.,]\d{1,2})?)\s*(€|zł)/);
+    if (!title || !pm) continue;
+    const price = toEur(parseFloat(pm[1].replace(/\s/g, "").replace(",", ".")), pm[2]);
+    const src = decode(tag.match(/\bsrc="(https:\/\/[^"]+)"/)?.[1] ?? "");
+    out.set(m[1], item(m[1], title, price, country, /vinted\.net\//.test(src) ? src : null));
+  }
+
   // 1) <a href="/items/123-slug" title="RTX 3060, brand: MSI, condition: Good, 300.00 €, 315.70 €">
   for (const m of html.matchAll(/<a\b[^>]*href="((?:https:\/\/www\.vinted\.\w+)?\/items\/(\d{6,})[^"]*)"[^>]*>/g)) {
     const tag = m[0];
@@ -53,6 +65,7 @@ export function parseVintedHtml(html: string, country: string): RawListing[] {
     if (!title || !pm) continue;
     const price = toEur(parseFloat(pm[1].replace(/\s/g, "").replace(",", ".")), pm[2]);
     const id = m[2];
+    if (out.has(id)) continue;
     const near = html.slice(Math.max(0, m.index! - 1500), m.index! + 1500);
     const img = near.match(/(https:\/\/images\d*\.vinted\.net\/[^"'\s]+)/)?.[1] ?? null;
     out.set(id, item(id, title, price, country, img ? decode(img) : null));
