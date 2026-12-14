@@ -61,7 +61,6 @@ def extract_cards(page):
             const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 3 && !l.includes("€"));
             const title = (a.innerText.trim().length > 4 ? a.innerText.trim() : lines[0]) || "Listing";
 
-            // Extract real thumbnail URL (handling skelbiu.lt lazy-loading attributes)
             let img = "";
             const imgs = card.querySelectorAll("img");
             for (const imgEl of imgs) {
@@ -88,7 +87,6 @@ def extract_cards(page):
                 if (img) break;
             }
 
-            // Fallback: check inline CSS background-image
             if (!img) {
                 const bgEl = card.querySelector("[style*='background-image']");
                 if (bgEl) {
@@ -144,12 +142,17 @@ def main():
     proxy_cfg = parse_proxy(PROXY_URL)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False, proxy=proxy_cfg)
+        browser = p.chromium.launch(
+            headless=False,
+            proxy=proxy_cfg,
+            args=["--disable-blink-features=AutomationControlled"]
+        )
         context = browser.new_context(
             locale="lt-LT",
-            viewport={"width": 1366, "height": 768}
+            viewport={"width": 1366, "height": 768},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
-        # Block downloading image/font/media bytes to save proxy GBs (DOM URLs remain intact)
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
@@ -158,9 +161,12 @@ def main():
                 target = apply_params(base_url, page_num=page_num)
                 print(f"[{idx}/{len(main_urls)}] Page {page_num}: {target}")
                 try:
-                    page.goto(target, wait_until="domcontentloaded", timeout=45000)
-                    page.wait_for_timeout(3500 if (idx == 1 and page_num == 1) else 2200)
-                    # Dismiss cookie consent and scroll through page so lazy-loaded attributes populate
+                    resp = page.goto(target, wait_until="domcontentloaded", timeout=45000)
+                    status = resp.status if resp else "no-resp"
+                    page.wait_for_timeout(4500 if (idx == 1 and page_num == 1) else 2500)
+                    title = page.title()
+                    print(f"   -> HTTP {status} | Title: {title[:60]}")
+
                     page.evaluate("""async () => {
                         const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
                         if (btn) btn.click();
@@ -169,10 +175,11 @@ def main():
                             await new Promise(r => setTimeout(r, 120));
                         }
                     }""")
-                    page.wait_for_timeout(1000)
+                    page.wait_for_timeout(1200)
                     items = extract_cards(page)
+                    print(f"   -> Raw cards matched on page: {len(items)}")
                     if not items:
-                        break
+                        continue
                     for item in items:
                         if item["price"] < 10 or item["price"] > 3500:
                             continue
@@ -189,11 +196,10 @@ def main():
                                 "imageUrl": item["image"],
                                 "thumbnail": item["image"]
                             })
-                    print(f"   -> Collected {len(all_offers)} unique offers")
+                    print(f"   -> Total unique offers so far: {len(all_offers)}")
                 except Exception as e:
                     print(f"   -> Page error: {e}")
-                    break
-                time.sleep(1.2)
+                time.sleep(1.5)
 
         browser.close()
 
