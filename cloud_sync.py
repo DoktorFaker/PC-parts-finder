@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -7,12 +8,16 @@ from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from playwright.sync_api import sync_playwright
 
 CATEGORIES_FILE = Path("categories.txt")
-WORKER_URL = os.environ["WORKER_URL"]
-SYNC_SECRET = os.environ["SYNC_SECRET"]
+RAW_WORKER_URL = os.environ["WORKER_URL"].strip()
+# Automatically strip accidental Markdown link formatting like [https://...](https://...)
+m = re.search(r"https?://[^\s\)\]]+", RAW_WORKER_URL)
+WORKER_URL = m.group(0) if m else RAW_WORKER_URL
+
+SYNC_SECRET = os.environ["SYNC_SECRET"].strip()
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 MAX_SUBCATEGORIES_PER_MAIN = 6
-MAX_PAGES_PER_URL = 2
+MAX_PAGES_PER_URL = 3
 
 def parse_proxy(proxy_str: str):
     if not proxy_str:
@@ -65,7 +70,8 @@ def discover_subcategories(page, main_url: str):
             try {
                 const u = new URL(a.href);
                 const p = u.pathname.replace(/\/$/, "");
-                if (p.startsWith(mainPath + "/") && !p.endsWith(".html") && !u.search) {
+                // Ignore numeric pagination paths like /vaizdo-plokstes/2
+                if (p.startsWith(mainPath + "/") && !/\/\d+$/.test(p) && !p.endsWith(".html") && !u.search) {
                     found.add(u.origin + p + "/");
                 }
             } catch (e) {}
@@ -77,7 +83,7 @@ def upload_to_cloudflare(offers):
     if not offers:
         print("No offers collected; skipping upload.")
         return
-    print(f"Uploading {len(offers)} offers to Cloudflare KV...")
+    print(f"Uploading {len(offers)} offers to Cloudflare KV ({WORKER_URL})...")
     req = urllib.request.Request(
         WORKER_URL,
         data=json.dumps(offers, ensure_ascii=False).encode("utf-8"),
@@ -104,7 +110,6 @@ def main():
             locale="lt-LT",
             viewport={"width": 1366, "height": 768}
         )
-        # Block heavy assets to save proxy bandwidth
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "stylesheet", "font", "media"} else route.continue_())
         page = context.new_page()
 
