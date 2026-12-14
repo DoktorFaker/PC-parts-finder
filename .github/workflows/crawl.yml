@@ -3,9 +3,11 @@
 # to Cloudflare Workers. Setup: repository secret ADMIN_TOKEN = the Worker's ADMIN_TOKEN.
 name: Crawl offers
 
+# The timer is switched off: skelbiu.lt, kaina24.lt and kainos.lt also answer HTTP 403 to
+# GitHub's servers (2026-12-14), so a timer would only send blocked requests every 30 minutes.
 on:
-  schedule:
-    - cron: "*/30 * * * *"   # every 30 minutes (GitHub may start it a few minutes late)
+  # schedule:
+  #   - cron: "*/30 * * * *"
   workflow_dispatch: {}       # "Run workflow" button
 
 concurrency:
