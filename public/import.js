@@ -359,8 +359,25 @@ const PC_HINT =
   /\b(pc|kompiuter\w*|komponent\w*|intel|amd|nvidia|geforce|radeon|ryzen|core i\d|xeon|ssd|hdd|nvme|m\.?2|sata|ddr\d?|ram|dimm|so-?dimm|gpu|cpu|psu|wd|western digital|seagate|samsung|kingston|crucial|corsair|g\.?skill|asus|msi|gigabyte|asrock|evga|zotac|sapphire|noctua|be quiet|nzxt|lian li|fractal|cooler master|thermaltake|deepcool|arctic|seasonic|aio|atx|itx|pcie|pci-e|nas|synology|raid|lga\s?\d+|am[345]\b|plok\w*|procesor\w*|atmint\w*|ausint\w*|ventiliator\w*|korpus\w*|maitinimo|diskas|diskai|disk\w*|playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*|pultel\w*|joystick|gamepad)\b/i;
 
 /** Hide listings that are clearly not PC parts or consoles (services, cars, jobs…) and price outliers. */
+// Whole computers and laptops: the site lists parts and consoles only, never complete builds.
+const WHOLE_PC =
+  /\b(zaidimu kompiuter\w*|kompiuteris|kompiuteriai|kompiuteri|stacionarus kompiuter\w*|nesiojam\w*|laptop\w*|notebook\w*|macbook\w*|gaming (pc|computer|laptop|rig|setup)|pc build|full (pc|build|setup)|desktop pc|all in one|sistemin\w* blok\w*|thinkpad|legion|katana|vector \d+|rog strix g\d+|rog zephyrus|tuf gaming [af]\d+|nitro [5v]|predator helios|omen \d+|victus|ideapad|vivobook|zenbook|aspire|pavilion|latitude|inspiron|elitebook|probook|alienware|surface (pro|laptop))\b(?! (dal\w*|komponent\w*|ausint\w*|korpus\w*|maitinim\w*))/;
+// A CPU and a GPU in one title ("Ryzen 7 + RTX 4070") is a build too.
+const HAS_CPU = /\b(ryzen \d|core i[3579]|i[3579][ -]\d{4,5}|xeon)\b/;
+const HAS_GPU = /\b(rtx ?\d{4}|gtx ?\d{3,4}|rx ?\d{3,4}|arc [ab]\d{3})\b/;
+const CONSOLE_WORDS = /\b(playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*)\b/;
+
+/** True for complete PCs and laptops. Consoles and single parts stay. */
+export function isWholePc(o) {
+  if (Array.isArray(o.flags) && o.flags.includes("system")) return true;
+  const t = fold(o.title);
+  if (CONSOLE_WORDS.test(t) && !/\b(pc|kompiuter\w*)\b/.test(t)) return false;
+  return WHOLE_PC.test(t) || (HAS_CPU.test(t) && HAS_GPU.test(t));
+}
+
 export function looksLikePart(o) {
   if (o.price != null && o.price > MAX_PART_PRICE) return false;
+  if (isWholePc(o)) return false;
   if ((o.category || "other") !== "other") return true;
   return PC_HINT.test(fold(o.title));
 }
