@@ -19,7 +19,10 @@ const DEEP_START = NEWEST_PAGES + 1;
 const PAUSE_MS = 1200; // be polite: about one page a second
 
 if (!TOKEN) {
-  console.error("ADMIN_TOKEN is not set (add it as a repository secret).");
+  console.error(
+    "ADMIN_TOKEN is empty. Add it on GitHub: repo Settings > Secrets and variables > Actions > " +
+      "'Secrets' tab > 'New repository secret' (not a Variable, not an Environment / Codespaces / Dependabot secret).",
+  );
   process.exit(1);
 }
 
