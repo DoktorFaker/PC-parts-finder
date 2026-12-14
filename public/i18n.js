@@ -2,7 +2,7 @@
 export const STRINGS = {
   en: {
     mySearches: "My searches",
-    mySearchesIntro: "Your list of searches, one per line. Each one opens skelbiu.lt results, newest first, in the PC parts or consoles section with one tap. Saved on this device.",
+    mySearchesIntro: "Your list of searches, one per line. Each one opens skelbiu.lt results (PC parts or consoles section) or Vinted LT / PL results, newest first, with one tap. Saved on this device.",
     importFile: "Import file",
     importHint: "Saved a skelbiu results page (Ctrl+S) or copied its text? Tap \"Import file\" or drop .html / .txt / .json files here. Read only on this device, nothing is uploaded.",
     importDone: "Added {n} new offers, updated {u}.",
@@ -28,6 +28,7 @@ export const STRINGS = {
     importBadJson: "That file isn't a valid offers.json.",
     openParts: "PC parts on skelbiu",
     openConsoles: "Consoles on skelbiu",
+    alsoOn: "Also search on:",
     noSearches: "No searches yet. Add some below, one per line.",
     editSearches: "Edit list",
     saveSearches: "Save list",
@@ -228,7 +229,7 @@ export const STRINGS = {
   },
   pl: {
     mySearches: "Moje wyszukiwania",
-    mySearchesIntro: "Twoja lista wyszukiwań, jedno w linii. Każde jednym dotknięciem otwiera wyniki skelbiu.lt (od najnowszych) w dziale części PC lub konsol. Zapisane na tym urządzeniu.",
+    mySearchesIntro: "Twoja lista wyszukiwań, jedno w linii. Każde jednym dotknięciem otwiera wyniki skelbiu.lt (dział części PC lub konsol) albo Vinted LT / PL, od najnowszych. Zapisane na tym urządzeniu.",
     importFile: "Importuj plik",
     importHint: "Zapisałeś stronę wyników skelbiu (Ctrl+S) lub skopiowałeś jej tekst? Kliknij \"Importuj plik\" albo upuść tu pliki .html / .txt / .json. Czytane tylko na tym urządzeniu, nic nie jest wysyłane.",
     importDone: "Dodano {n} nowych ofert, zaktualizowano {u}.",
@@ -254,6 +255,7 @@ export const STRINGS = {
     importBadJson: "To nie jest poprawny plik offers.json.",
     openParts: "Części PC na skelbiu",
     openConsoles: "Konsole na skelbiu",
+    alsoOn: "Szukaj też na:",
     noSearches: "Brak wyszukiwań. Dodaj poniżej, jedno w linii.",
     editSearches: "Edytuj listę",
     saveSearches: "Zapisz listę",
@@ -453,7 +455,7 @@ export const STRINGS = {
   },
   lt: {
     mySearches: "Mano paieškos",
-    mySearchesIntro: "Jūsų paieškų sąrašas, po vieną eilutėje. Kiekviena vienu paspaudimu atidaro skelbiu.lt rezultatus (naujausi viršuje) kompiuterių dalių arba konsolių skyriuje. Išsaugota šiame įrenginyje.",
+    mySearchesIntro: "Jūsų paieškų sąrašas, po vieną eilutėje. Kiekviena vienu paspaudimu atidaro skelbiu.lt (kompiuterių dalių arba konsolių skyrius) arba Vinted LT / PL rezultatus, naujausi viršuje. Išsaugota šiame įrenginyje.",
     importFile: "Importuoti failą",
     importHint: "Išsaugojote skelbiu rezultatų puslapį (Ctrl+S) ar nukopijavote jo tekstą? Spauskite \"Importuoti failą\" arba numeskite čia .html / .txt / .json failus. Skaitoma tik šiame įrenginyje, niekas neišsiunčiama.",
     importDone: "Pridėta naujų skelbimų: {n}, atnaujinta: {u}.",
@@ -479,6 +481,7 @@ export const STRINGS = {
     importBadJson: "Tai netinkamas offers.json failas.",
     openParts: "PC dalys skelbiu",
     openConsoles: "Konsolės skelbiu",
+    alsoOn: "Ieškoti ir:",
     noSearches: "Paieškų dar nėra. Pridėkite žemiau, po vieną eilutėje.",
     editSearches: "Redaguoti sąrašą",
     saveSearches: "Išsaugoti sąrašą",

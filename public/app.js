@@ -157,7 +157,7 @@ function dealCard(d) {
       ${link ? `<a class="part" href="${link}">${esc(label)}</a>` : `<span class="part muted">${esc(label)}</span>`}
       <h3><a href="${href}"${ext}>${esc(d.title)}</a></h3>
       ${d.details ? `<p class="details">${esc(d.details)}</p>` : ""}
-      <div class="price">${eur(d.price)}</div>
+      <div class="price">${d.pricePln ? "≈ " : ""}${eur(d.price)}${d.pricePln ? ` <small class="muted">(${esc(String(d.pricePln))} zł)</small>` : ""}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
       <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}${d.cloud ? ` · <span class="badge imp">☁ ${t("syncedBadge")}</span>` : d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
@@ -837,6 +837,7 @@ async function pageSearch(q) {
     <div class="chips-row">${["RTX 3060", "RX 6600", "Ryzen 5 5600", "DDR4 16GB", "NVMe 1TB", "B550", "750W", "Korpusas"]
       .map((x) => `<a class="chip-btn" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`)
       .join("")}</div>
+    ${query ? `<div class="chips-row"><span class="hint">${t("alsoOn")}</span>${vintedLinks(query, "chip-btn")}</div>` : ""}
     <div id="mine"></div><div id="res"></div>`;
   $("#sf").onsubmit = (e) => {
     e.preventDefault();
@@ -987,6 +988,10 @@ const SEARCHES_KEY = "mySearches";
 const PARTS_CAT = "https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/";
 const CONSOLE_CAT = "https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriai/zaidimu-kompiuteriai/";
 const skelbiuUrl = (base, q) => `${base}?keywords=${encodeURIComponent(q)}&orderBy=0`;
+// Vinted has no PC-parts section to link to, so its search runs across the whole site, newest first.
+const vintedUrl = (country, q) => `https://www.vinted.${country}/catalog?${new URLSearchParams({ search_text: q, order: "newest_first" })}`;
+const vintedLinks = (q, cls = "btn ghost") =>
+  ["lt", "pl"].map((c) => `<a class="${cls}" href="${esc(vintedUrl(c, q))}" target="_blank" rel="noopener">Vinted ${c.toUpperCase()} ↗</a>`).join("");
 const getSearches = () => JSON.parse(localStorage.getItem(SEARCHES_KEY) || "[]");
 
 function pageSearches() {
@@ -1000,6 +1005,7 @@ function pageSearches() {
             (s) => `<li><div class="grow"><strong>${esc(s)}</strong></div>
             <a class="btn" href="${esc(skelbiuUrl(PARTS_CAT, s))}" target="_blank" rel="noopener">${t("openParts")} ↗</a>
             <a class="btn ghost" href="${esc(skelbiuUrl(CONSOLE_CAT, s))}" target="_blank" rel="noopener">${t("openConsoles")} ↗</a>
+            ${vintedLinks(s)}
             <a class="btn ghost" href="#/search?${new URLSearchParams({ q: s })}">${t("comparePrices")}</a></li>`,
           )
           .join("")}</ul>`

@@ -182,6 +182,44 @@ function imgOf(el) {
   return "";
 }
 
+/** Rough PLN→EUR rate for vinted.pl prices; the card says the price is converted. */
+export const PLN_PER_EUR = 4.25;
+
+function parseVinted(doc, pageUrl, now) {
+  const links = [...doc.querySelectorAll('a[href*="/items/"]')].filter((a) => /\/items\/\d{6,}/.test(a.getAttribute("href")));
+  if (!links.length) return [];
+  const site = /vinted\.pl/.test(pageUrl) ? "pl" : /vinted\.(lt|com)/.test(pageUrl) ? "lt" : null;
+  if (!site && !links.some((a) => /vinted\./.test(a.getAttribute("href")))) return [];
+  const base = `https://www.vinted.${site || "lt"}/`;
+  const out = [];
+  const seen = new Set();
+  for (const a of links) {
+    const url = safeUrl(a.getAttribute("href"), base).replace(/\?.*$/, "");
+    const id = url.match(/\/items\/(\d+)/)?.[1];
+    if (!id || seen.has(id)) continue;
+    const box = a.closest("[data-testid*='grid-item'], .feed-grid__item, .new-item-box__container") || a.parentElement?.parentElement || a;
+    // The link's title reads "RTX 3060, brand: MSI, condition: Good, 300.00 €, 315.70 €" (in the page's language).
+    const label = clean(a.getAttribute("title") || a.getAttribute("aria-label") || box.querySelector("img")?.getAttribute("alt") || textOf(a));
+    const title = label.split(/,\s*[^,:]{2,30}:\s/)[0];
+    let price = parseEur(label) ?? parseEur(textOf(box));
+    let pln = null;
+    if (price == null) {
+      const m = (label + " " + textOf(box)).match(/(\d[\d\s]*(?:[.,]\d{1,2})?)\s*zł/i);
+      if (m) {
+        pln = parseFloat(m[1].replace(/\s/g, "").replace(",", "."));
+        price = Math.round((pln / PLN_PER_EUR) * 100) / 100;
+      }
+    }
+    const o = makeOffer({ title, price, url, now, srcId: `vinted-${id}`, source: `vinted.${url.match(/vinted\.(\w+)/)?.[1] || site || "lt"}`, image: imgOf(box) });
+    if (!o) continue;
+    o.id = `imp-vinted-${id}`;
+    if (pln != null) o.pricePln = pln;
+    seen.add(id);
+    out.push(o);
+  }
+  return out;
+}
+
 export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const pageUrl =
@@ -201,6 +239,10 @@ export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
       out.push(o);
     }
   };
+
+  // 0) A saved Vinted catalog page (vinted.lt in EUR, vinted.pl in PLN).
+  const vinted = parseVinted(doc, pageUrl, now);
+  if (vinted.length) return vinted;
 
   // 1) skelbiu's own list items: mobile "a.standard-list-item", desktop "li.simpleAds" / ".ads-list-item",
   //    both usually also marked with data-item-id.
@@ -356,12 +398,12 @@ export function clearImported() {
 export const MAX_PART_PRICE = 3500;
 // Words that mark an "other" listing as computer stuff after all (brands, part names, LT words).
 const PC_HINT =
-  /\b(pc|kompiuter\w*|komponent\w*|intel|amd|nvidia|geforce|radeon|ryzen|core i\d|xeon|ssd|hdd|nvme|m\.?2|sata|ddr\d?|ram|dimm|so-?dimm|gpu|cpu|psu|wd|western digital|seagate|samsung|kingston|crucial|corsair|g\.?skill|asus|msi|gigabyte|asrock|evga|zotac|sapphire|noctua|be quiet|nzxt|lian li|fractal|cooler master|thermaltake|deepcool|arctic|seasonic|aio|atx|itx|pcie|pci-e|nas|synology|raid|lga\s?\d+|am[345]\b|plok\w*|procesor\w*|atmint\w*|ausint\w*|ventiliator\w*|korpus\w*|maitinimo|diskas|diskai|disk\w*|playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*|pultel\w*|joystick|gamepad)\b/i;
+  /\b(pc|kompiuter\w*|komponent\w*|intel|amd|nvidia|geforce|radeon|ryzen|core i\d|xeon|ssd|hdd|nvme|m\.?2|sata|ddr\d?|ram|dimm|so-?dimm|gpu|cpu|psu|wd|western digital|seagate|samsung|kingston|crucial|corsair|g\.?skill|asus|msi|gigabyte|asrock|evga|zotac|sapphire|noctua|be quiet|nzxt|lian li|fractal|cooler master|thermaltake|deepcool|arctic|seasonic|aio|atx|itx|pcie|pci-e|nas|synology|raid|lga\s?\d+|am[345]\b|plok\w*|procesor\w*|atmint\w*|ausint\w*|ventiliator\w*|korpus\w*|maitinimo|diskas|diskai|disk\w*|playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*|pultel\w*|joystick|gamepad|karta graficzna|karty graficzne|pamiec\w*|zasilacz\w*|plyta glowna|obudowa|chlodzeni\w*|dysk\w*)\b/i;
 
 /** Hide listings that are clearly not PC parts or consoles (services, cars, jobs…) and price outliers. */
 // Whole computers and laptops: the site lists parts and consoles only, never complete builds.
 const WHOLE_PC =
-  /\b(zaidimu kompiuter(is|iai|i|ius)|kompiuteris|kompiuteriai|kompiuteri|stacionar\w* kompiuter(is|iai|i|ius)|nesiojam\w*|laptop\w*|notebook\w*|macbook\w*|gaming (pc|computer|laptop|rig|setup)|pc build|full (pc|build|setup)|desktop pc|all in one|sistemin\w* blok\w*|thinkpad|legion|katana|vector \d+|rog strix g\d+|rog zephyrus|tuf gaming [af]\d+|nitro [5v]|predator helios|omen \d+|victus|ideapad|vivobook|zenbook|aspire|pavilion|latitude|inspiron|elitebook|probook|alienware|surface (pro|laptop)|loq|thin gf ?63|gf ?63|cyborg \d+|raider ge\w*|stealth \d+|win ?1[01]\w*|windows ?1[01]\w*)\b(?! (dal\w*|komponent\w*|ausint\w*|korpus\w*|maitinim\w*))/;
+  /\b(zaidimu kompiuter(is|iai|i|ius)|kompiuteris|kompiuteriai|kompiuteri|stacionar\w* kompiuter(is|iai|i|ius)|nesiojam\w*|laptop\w*|notebook\w*|macbook\w*|gaming (pc|computer|laptop|rig|setup)|pc build|full (pc|build|setup)|desktop pc|all in one|sistemin\w* blok\w*|thinkpad|legion|katana|vector \d+|rog strix g\d+|rog zephyrus|tuf gaming [af]\d+|nitro [5v]|predator helios|omen \d+|victus|ideapad|vivobook|zenbook|aspire|pavilion|latitude|inspiron|elitebook|probook|alienware|surface (pro|laptop)|loq|thin gf ?63|gf ?63|cyborg \d+|raider ge\w*|stealth \d+|win ?1[01]\w*|windows ?1[01]\w*|komputer (gamingowy|stacjonarny|do gier)|zestaw komputerowy|pc gamingowy)\b(?! (dal\w*|komponent\w*|ausint\w*|korpus\w*|maitinim\w*))/;
 // A CPU and a GPU in one title ("Ryzen 7 + RTX 4070") is a build too.
 const HAS_CPU = /\b(ryzen ?\d? ?\d{4}\w*|r[3579][ -]\d{4}\w*|core i[3579]|i[3579][ -]\d{4,5}\w*|xeon)\b/;
 const HAS_GPU = /\b(rtx ?\d{4}\w*|gtx ?\d{3,4}\w*|rx ?\d{3,4}\w*|arc [ab]\d{3})\b/;
@@ -372,7 +414,7 @@ export function isWholePc(o) {
   if (Array.isArray(o.flags) && o.flags.includes("system")) return true;
   const t = fold(o.title);
   if (CONSOLE_WORDS.test(t) && !/\b(pc|kompiuter\w*)\b/.test(t)) return false;
-  return WHOLE_PC.test(t) || (HAS_CPU.test(t) && HAS_GPU.test(t));
+  return WHOLE_PC.test(t) || /^pc\b/.test(t) || (HAS_CPU.test(t) && HAS_GPU.test(t));
 }
 
 export function looksLikePart(o) {
