@@ -1,0 +1,25 @@
+name: Cloud Sync Offers (Proxy)
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install chromium
+      - name: Run Cloud Sync
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+        run: xvfb-run --auto-servernum python cloud_sync.py
