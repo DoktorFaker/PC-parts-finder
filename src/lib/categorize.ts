@@ -16,6 +16,8 @@ const RULES: Array<[PartType, RegExp]> = [
   ["gpu", /\b(vaizdo (plok\w*|kort\w*)|rtx|gtx|geforce|radeon rx|rx \d{3,4}|gpu|arc [ab]\d{3})\b/],
   ["psu", /\b([3-9]\d{2}|1[0-6]\d{2}) ?w\b/],
   ["motherboard", /\b(motinin\w*|pagrindin\w* plok\w*|motherboard|mainboard|mobo)\b/],
+  // "NZXT H510 korpusas" is a case, not an Intel H510 board.
+  ["case", /\b(korpus\w*|kompiuterio dez\w*)\b/],
   ["motherboard", CHIPSET],
   ["cooling", /\b(ausintuv\w*|ausinim\w*|ausintuvas|ventiliator\w*|fans?|cooler\w*|aio|termo past\w*|thermal paste|radiator\w*|wraith|noctua|arctic (freezer|liquid|p12|p14))\b/],
   ["case", /\b(korpus\w*|case|tower|atx dez\w*|kompiuterio dez\w*)\b/],

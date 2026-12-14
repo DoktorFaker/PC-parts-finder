@@ -83,6 +83,8 @@ const RULES = [
   ["gpu", /\b(vaizdo (plok\w*|kort\w*)|rtx|gtx|geforce|radeon rx|rx \d{3,4}|gpu|arc [ab]\d{3})\b/],
   ["psu", /\b([3-9]\d{2}|1[0-6]\d{2}) ?w\b/],
   ["motherboard", /\b(motinin\w*|pagrindin\w* plok\w*|motherboard|mainboard|mobo)\b/],
+  // "NZXT H510 korpusas" is a case, not an Intel H510 board.
+  ["case", /\b(korpus\w*|kompiuterio dez\w*)\b/],
   ["motherboard", CHIPSET],
   ["cooling", /\b(ausintuv\w*|ausinim\w*|ausintuvas|ventiliator\w*|fans?|cooler\w*|aio|termo past\w*|thermal paste|radiator\w*|wraith|noctua|arctic (freezer|liquid|p12|p14))\b/],
   ["case", /\b(korpus\w*|case|tower|atx dez\w*|kompiuterio dez\w*)\b/],
@@ -176,18 +178,20 @@ export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
     }
   };
 
-  // 1) skelbiu's own list items (mobile and desktop both mark them with data-item-id).
-  const items = doc.querySelectorAll("a.standard-list-item, [data-item-id]");
+  // 1) skelbiu's own list items: mobile "a.standard-list-item", desktop "li.simpleAds" / ".ads-list-item",
+  //    both usually also marked with data-item-id.
+  const items = doc.querySelectorAll("a.standard-list-item, li.simpleAds, div.simpleAds, div.ads-list-item, [data-item-id]");
   for (const el of items) {
-    if (el.parentElement?.closest("[data-item-id]")) continue; // nested copy of the same ad
+    if (el.parentElement?.closest("[data-item-id], li.simpleAds, div.simpleAds, div.ads-list-item, a.standard-list-item")) continue; // nested copy of the same ad
     const text = textOf(el);
     if (/^\s*parduota\b/i.test(text) || /\bparduota\b/i.test(clean(el.querySelector(".collapsed-info")?.firstChild?.textContent))) continue;
     const link = el.matches("a[href]") ? el : el.querySelector("a[href*='/skelbimai/']") || el.querySelector("a[href]");
     const url = safeUrl(link?.getAttribute("href"), base);
-    const title = textOf(el.querySelector(".title, [class*='title'], h2, h3")) || link?.getAttribute("title") || textOf(link);
-    const price = parseEur(textOf(el.querySelector(".price, [class*='price']")) || text);
-    const second = textOf(el.querySelector(".second-line, .second-dataline, [class*='location'], [class*='city']")) || text;
-    push(makeOffer({ title, price, city: findCity(second), url, postedText: second, consolePage, now }));
+    const title = textOf(el.querySelector(".adsTitle, .title, [class*='title'], h2, h3")) || link?.getAttribute("title") || textOf(link);
+    const price = parseEur(textOf(el.querySelector(".adsPrice, .price, [class*='price'], [class*='Price']")) || text);
+    const second = textOf(el.querySelector(".adsCity, .second-line, .second-dataline, [class*='location'], [class*='city'], [class*='City']")) || text;
+    const when = textOf(el.querySelector(".adsDate, .second-line, .second-dataline, [class*='date'], [class*='Date']")) || text;
+    push(makeOffer({ title, price, city: findCity(second) || findCity(text), url, postedText: when, consolePage, now }));
   }
   if (out.length) return out;
 
