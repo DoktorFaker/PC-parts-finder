@@ -8,7 +8,6 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from playwright.sync_api import sync_playwright
 
-CATEGORIES_FILE = Path("categories.txt")
 RAW_WORKER_URL = os.environ["WORKER_URL"].strip()
 m = re.search(r"https?://[^\s\)\]]+", RAW_WORKER_URL)
 WORKER_URL = m.group(0) if m else RAW_WORKER_URL
@@ -18,15 +17,28 @@ PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 MAX_PAGES_PER_URL = 3
 
-# Direct search fallbacks so skelbiu.lt never redirects to homepage VIP ads
+# Individual PC hardware components only (no full PC builds or consoles)
 SEARCH_QUERIES = [
     "https://www.skelbiu.lt/skelbimai/?keywords=vaizdo+plokste&category_id=322",
     "https://www.skelbiu.lt/skelbimai/?keywords=procesorius&category_id=322",
     "https://www.skelbiu.lt/skelbimai/?keywords=pagrindine+plokste&category_id=322",
-    "https://www.skelbiu.lt/skelbimai/?keywords=zaidimu+kompiuteris&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=operatyvioji+atmintis&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=maitinimo+blokas&category_id=322",
     "https://www.skelbiu.lt/skelbimai/?keywords=rtx",
     "https://www.skelbiu.lt/skelbimai/?keywords=ryzen",
+    "https://www.skelbiu.lt/skelbimai/?keywords=ddr5",
 ]
+
+# Reject full PCs, laptops, consoles, and accessories
+EXCLUDE_PATTERN = re.compile(
+    r"\b("
+    r"stacionarus|zaidimu\s+kompiuter|žaidimų\s+kompiuter|gaming\s+pc|kompiuterio\s+komplekt|"
+    r"pilnas\s+kompiuter|nesiojamas|nešiojamas|laptop|macbook|monitorius|"
+    r"ps3|ps4|ps5|playstation|xbox|nintendo|switch|steam\s*deck|rog\s*ally|"
+    r"konsol[eė]|pultelis|vairas|vr\s+akiniai|oculus|quest\s*[23]"
+    r")\b",
+    re.IGNORECASE
+)
 
 
 def parse_proxy(proxy_str: str):
@@ -54,14 +66,29 @@ def build_page_url(base_url: str, page_num: int = 1) -> str:
 def extract_cards(page):
     return page.evaluate(r"""() => {
         const results = [];
+        const seenLinks = new Set();
+
         document.querySelectorAll("a[href*='/skelbimai/']").forEach(a => {
             const href = a.href || "";
-            if (!/-\d+\.html/.test(href)) return;
+            if (!/-\d+\.html/.test(href) || seenLinks.has(href)) return;
 
-            const card = a.closest("li, article, div[class*='item'], div[class*='ad'], tr") || a.parentElement?.parentElement;
-            if (!card) return;
+            // Walk up to find the outer listing row that contains BOTH the price and the thumbnail <img>
+            let row = a.closest("li.simpleAds, li[class*='item'], article, tr, div[class*='item-row'], div[class*='ad-item']");
+            if (!row || !row.querySelector("img")) {
+                let el = a.parentElement;
+                for (let depth = 0; depth < 5 && el; depth++) {
+                    const txt = el.innerText || "";
+                    if (txt.includes("€") && el.querySelector("img")) {
+                        row = el;
+                        break;
+                    }
+                    el = el.parentElement;
+                }
+            }
+            if (!row) row = a.closest("li, article, div, tr") || a.parentElement;
+            if (!row) return;
 
-            const text = card.innerText || "";
+            const text = row.innerText || "";
             const priceMatch = text.match(/(\d[\d\s]{0,6})\s*€/);
             if (!priceMatch) return;
 
@@ -71,8 +98,9 @@ def extract_cards(page):
             const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 3 && !l.includes("€"));
             const title = (a.innerText.trim().length > 4 ? a.innerText.trim() : lines[0]) || "Listing";
 
+            // Extract real thumbnail URL (prefer skelbiu CDN images over tiny UI icons)
             let img = "";
-            const imgs = card.querySelectorAll("img");
+            const imgs = row.querySelectorAll("img");
             for (const imgEl of imgs) {
                 const candidates = [
                     imgEl.getAttribute("data-src"),
@@ -86,7 +114,16 @@ def extract_cards(page):
                 for (let c of candidates) {
                     if (!c) continue;
                     c = c.trim();
-                    if (c.startsWith("data:") || c.includes("blank") || c.includes("placeholder") || c.includes("pixel")) continue;
+                    if (
+                        c.startsWith("data:") ||
+                        c.includes("blank") ||
+                        c.includes("placeholder") ||
+                        c.includes("pixel") ||
+                        c.includes("/svg/") ||
+                        c.endsWith(".svg") ||
+                        c.includes("logo") ||
+                        c.includes("icon")
+                    ) continue;
                     if (c.startsWith("//")) c = "https:" + c;
                     if (c.startsWith("/")) c = window.location.origin + c;
                     if (c.startsWith("http")) {
@@ -98,7 +135,7 @@ def extract_cards(page):
             }
 
             if (!img) {
-                const bgEl = card.querySelector("[style*='background-image']");
+                const bgEl = row.querySelector("[style*='background-image']");
                 if (bgEl) {
                     const bgMatch = (bgEl.style.backgroundImage || "").match(/url\(["']?(.*?)["']?\)/);
                     if (bgMatch && bgMatch[1] && !bgMatch[1].startsWith("data:")) {
@@ -107,6 +144,7 @@ def extract_cards(page):
                 }
             }
 
+            seenLinks.add(href);
             results.push({
                 title: title.replace(/\s+/g, " ").trim(),
                 price,
@@ -162,7 +200,6 @@ def main():
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
-        # Warm up session on homepage first so subsequent search navigations carry cookies + Referer
         try:
             page.goto("https://www.skelbiu.lt/", wait_until="domcontentloaded", timeout=45000)
             page.wait_for_timeout(3000)
@@ -182,28 +219,29 @@ def main():
                     resp = page.goto(target, wait_until="domcontentloaded", referer="https://www.skelbiu.lt/", timeout=45000)
                     status = resp.status if resp else "no-resp"
                     page.wait_for_timeout(2500)
-                    title = page.title()
                     final_url = page.url
-                    print(f"   -> HTTP {status} | URL: {final_url[:75]} | Title: {title[:45]}")
 
-                    # If skelbiu redirected to homepage, skip instead of scraping homepage VIP ads
                     if urlparse(final_url).path.rstrip("/") == "":
                         print("   -> Redirected to homepage; skipping.")
                         break
 
                     page.evaluate("""async () => {
-                        for (let y = 0; y < document.body.scrollHeight; y += 600) {
+                        for (let y = 0; y < document.body.scrollHeight; y += 500) {
                             window.scrollTo(0, y);
-                            await new Promise(r => setTimeout(r, 120));
+                            await new Promise(r => setTimeout(r, 150));
                         }
                     }""")
-                    page.wait_for_timeout(1000)
+                    page.wait_for_timeout(1200)
                     items = extract_cards(page)
-                    print(f"   -> Raw cards matched on page: {len(items)}")
                     if not items:
                         break
+
                     for item in items:
-                        if item["price"] < 10 or item["price"] > 3500:
+                        # Individual PC parts price sanity check (€10 to €2,200)
+                        if item["price"] < 10 or item["price"] > 2200:
+                            continue
+                        # Filter out full PC builds, laptops, and consoles
+                        if EXCLUDE_PATTERN.search(item["title"]) or EXCLUDE_PATTERN.search(item["url"]):
                             continue
                         if item["url"] not in seen_urls:
                             seen_urls.add(item["url"])
@@ -218,7 +256,7 @@ def main():
                                 "imageUrl": item["image"],
                                 "thumbnail": item["image"]
                             })
-                    print(f"   -> Total unique offers so far: {len(all_offers)}")
+                    print(f"   -> HTTP {status} | Unique PC parts so far: {len(all_offers)}")
                 except Exception as e:
                     print(f"   -> Page error: {e}")
                     break
