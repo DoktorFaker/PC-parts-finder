@@ -142,7 +142,7 @@ Everything happens in the browser (`public/import.js`: FileReader + DOMParser, w
 
 Your desktop app can store its offers on the site, so a phone or tablet sees them even when the PC is off.
 
-- `POST /api/offers` with `Authorization: Bearer <SYNC_SECRET>` and a JSON array of `{ id, source, title, price, city, url }` replaces the list in the KV namespace `OFFERS_KV` (key `latest_offers`). It answers `{ "saved": n }`. Each offer is cleaned on the way in: text is trimmed, prices are made numbers, and non-http links are dropped. Up to 5,000 offers.
+- `POST /api/offers` with `Authorization: Bearer <SYNC_SECRET>` and a JSON array of `{ id, source, title, price, city, url }` replaces the list in the KV namespace `OFFERS_KV` (key `latest_offers`). It answers `{ "ok": true, "count": n }`. Each offer is cleaned on the way in: text is trimmed, prices are made numbers, and non-http links are dropped. Up to 5,000 offers.
 - `GET /api/offers` returns that array, or `[]` if there is none.
 - Every page load fetches `/api/offers` and shows the offers on Latest with a "☁ synced" tag and the price comparison. When the list hasn't changed since the last visit, the stored copy is used.
 - Setup: the namespace already exists, and its id is in `wrangler.toml`. Set the secret once with `npx wrangler secret put SYNC_SECRET`, or in Dashboard → Worker → Settings → Variables and Secrets.

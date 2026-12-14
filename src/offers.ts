@@ -97,7 +97,7 @@ export async function handleOffers(req: Request, env: Env): Promise<Response> {
     const offers = cleanOffers(body);
     const savedAt = Math.floor(Date.now() / 1000);
     await env.OFFERS_KV.put(OFFERS_KEY, JSON.stringify(offers), { metadata: { savedAt, count: offers.length } });
-    return reply({ saved: offers.length });
+    return reply({ ok: true, count: offers.length, saved: offers.length });
   }
 
   return reply({ error: "method not allowed" }, 405);
