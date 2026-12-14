@@ -119,16 +119,16 @@ function safeUrl(href, base = SKELBIU) {
   }
 }
 
-function makeOffer({ title, price, city = "", url = "", postedText = "", type = "", consolePage = false, now }) {
+function makeOffer({ title, price, city = "", url = "", postedText = "", type = "", consolePage = false, now, srcId = "", source = "" }) {
   title = clean(title).slice(0, 200);
   if (!title || title.length < 3) return null;
   const postedAt = parsePosted(postedText, now);
   const skelbiuId = url.match(/skelbiu\.lt\/.*?-(\d{5,})\.html/)?.[1];
   const category = VALID_TYPES.includes(type) ? type : guessType(title, consolePage);
   return {
-    id: `imp-${skelbiuId || hash(`${url}|${title}|${price}`)}`,
+    id: `imp-${skelbiuId || (srcId ? clean(srcId).replace(/^skelbiu:/, "").slice(0, 80) : hash(`${url}|${title}|${price}`))}`,
     imported: true,
-    source: url.includes("skelbiu.lt") ? "skelbiu" : url ? hostOf(url) : "import",
+    source: url.includes("skelbiu.lt") || /skelbiu/i.test(source) ? "skelbiu" : url ? hostOf(url) : clean(source).slice(0, 40) || "import",
     title,
     price: price ?? null,
     city: clean(city) || "",
@@ -268,6 +268,7 @@ export function parseJson(text, now = Math.floor(Date.now() / 1000)) {
     const o = makeOffer({
       title, price, city: r.city ?? r.miestas ?? r.location ?? "", url: safeUrl(r.url ?? r.link ?? r.href ?? ""),
       postedText: String(r.posted ?? r.date ?? ""), type: r.category ?? r.type, now,
+      srcId: r.id != null ? String(r.id) : "", source: typeof r.source === "string" ? r.source : "",
     });
     if (o && !seen.has(o.id)) (seen.add(o.id), out.push(o));
   }
@@ -328,6 +329,7 @@ export function clearImported() {
 
 /** Imported offers that pass the Latest page's filters. */
 export function filterImported(list, { type = "", text = "", min = "", max = "", city = "", days = "0", now = Math.floor(Date.now() / 1000) } = {}) {
+  // Callers pass days only when the person picked an age themselves, so imports are never hidden by the default.
   const words = fold(text).split(/\s+/).filter(Boolean);
   const lo = min === "" ? null : Number(min);
   const hi = max === "" ? null : Number(max);
@@ -344,4 +346,46 @@ export function filterImported(list, { type = "", text = "", min = "", max = "",
     }
     return true;
   });
+}
+
+/**
+ * Ask the site to match imported offers to known parts and compare their prices with new and typical used prices.
+ * Sends only titles and prices to this site's own /api/compare; the offers themselves stay on this device.
+ */
+export async function compareImported() {
+  const list = loadImported();
+  const todo = list.filter((o) => !o.compared);
+  if (!todo.length) return 0;
+  const byId = new Map(list.map((o) => [o.id, o]));
+  for (let i = 0; i < todo.length; i += 500) {
+    const chunk = todo.slice(i, i + 500);
+    const r = await fetch("/api/compare", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ offers: chunk.map((o) => ({ title: o.title, price: o.price })) }),
+    });
+    if (!r.ok) throw new Error(`compare ${r.status}`);
+    const { results } = await r.json();
+    chunk.forEach((o, k) => {
+      const c = results?.[k];
+      if (!c) return;
+      byId.set(o.id, {
+        ...o,
+        compared: true,
+        category: c.category && c.category !== "other" ? c.category : o.category,
+        partId: c.partId, partName: c.partName, newMin: c.newMin, usedMedian: c.usedMedian,
+        vsNewPct: c.vsNewPct, vsMedianPct: c.vsMedianPct, flags: c.flags || [],
+      });
+    });
+  }
+  localStorage.setItem(STORE_KEY, JSON.stringify([...byId.values()]));
+  return todo.length;
+}
+
+/** Offers from a helper running on this computer (http://localhost:8765/offers.json). */
+export const DESKTOP_URL = "http://localhost:8765/offers.json";
+export async function fetchDesktopOffers(now) {
+  const r = await fetch(DESKTOP_URL, { cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return parseJson(await r.text(), now);
 }

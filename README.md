@@ -138,6 +138,14 @@ The Latest page has an **Import file** button, and you can also drop files onto 
 
 Everything happens in the browser (`public/import.js`: FileReader + DOMParser, which never runs the page's scripts or loads its pictures). Nothing is fetched and nothing is uploaded. The offers are kept in this device's localStorage and are mixed into the Latest list, using the same filters. **Remove imported** deletes them.
 
+### Sync offers from your computer
+
+The header has **Sync Desktop Offers**, which reads `http://localhost:8765/offers.json`: an array of `{ id, source, title, price, city, url }`. Next to it is **Upload offers.json**, which picks the same file by hand. Both add the offers the same way as Import file.
+
+- **Running the helper:** `python scripts/serve-offers.py <folder with offers.json>` serves the folder with the headers a browser needs to let the site read it. Chrome may ask once whether the site may reach your local network: answer Allow.
+- **Price comparison:** after an import the site sends only the titles and prices to its own `/api/compare`, which matches them to known parts and returns "vs new" / "vs typical used". The offers themselves stay in the browser.
+- **The Posted filter:** imported offers are hidden by it only when you pick an age yourself.
+
 ## Email alerts
 
 People can save an alert (part type, model, words, price range, city) on `#/alerts`, from the

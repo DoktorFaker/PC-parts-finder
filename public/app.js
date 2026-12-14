@@ -1,5 +1,5 @@
 import { STRINGS } from "./i18n.js";
-import { readFile, parseFileText, loadImported, saveImported, clearImported, filterImported } from "./import.js";
+import { readFile, parseFileText, parseJson, loadImported, saveImported, clearImported, filterImported, compareImported, fetchDesktopOffers, DESKTOP_URL } from "./import.js";
 
 // ---------- state & helpers ----------
 const LANGS = Object.keys(STRINGS);
@@ -240,7 +240,8 @@ async function pageLatest(q) {
   const [{ items: serverItems }, cat] = await Promise.all([api(`/api/latest?${params}`), type === "console" ? getCatalog() : null]);
   // Offers imported from files on this device are mixed in with the site's own.
   const imported = loadImported();
-  const myImports = model ? [] : filterImported(imported, { type, text, min, max, city, days });
+  // The "Posted" filter only hides imported offers when the person picked an age themselves.
+  const myImports = model ? [] : filterImported(imported, { type, text, min, max, city, days: q.has("days") ? days : "0" });
   const items = mergeOffers(serverItems, myImports, sort);
   app.innerHTML = `
     <form class="bigsearch" id="bs" role="search">
@@ -395,9 +396,70 @@ async function importFiles(files) {
     $("#importbar")?.classList.remove("empty");
     return;
   }
+  await finishImport(offers);
+}
+
+/** Save imported offers, get their price comparison, and show them on Latest. */
+async function finishImport(offers) {
   const r = saveImported(offers);
+  try {
+    await compareImported();
+  } catch {
+    // Offline: they still show, just without the comparison badges until the next import.
+  }
   sessionStorage.setItem("importResult", t("importDone", { n: r.added, u: r.updated }));
-  await route();
+  if (["", "latest"].includes(parseHash().parts[0] || "")) await route();
+  else go("/latest");
+}
+
+function toast(text, bad = false) {
+  let el = $("#toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.append(el);
+  }
+  el.textContent = text;
+  el.className = bad ? "show bad" : "show";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (el.className = ""), bad ? 9000 : 4000);
+}
+
+/** Header buttons: pull offers from the helper on this computer, or pick an offers.json by hand. */
+function setupHeaderImport() {
+  const sync = $("#syncdesk");
+  const pick = $("#jsonfile");
+  sync.title = t("syncDesktopHint", { url: DESKTOP_URL });
+  $("#syncdesk .lbl").textContent = t("syncDesktop");
+  $("#uploadjson .lbl").textContent = t("uploadJson");
+  $("#uploadjson").title = t("uploadJsonHint");
+  sync.onclick = async () => {
+    sync.disabled = true;
+    sync.classList.add("spinning");
+    try {
+      const offers = await fetchDesktopOffers();
+      if (!offers.length) return toast(t("importNone"), true);
+      await finishImport(offers);
+      toast(sessionStorage.getItem("importResult") || t("importDone", { n: offers.length, u: 0 }));
+    } catch {
+      toast(t("syncFailed", { url: DESKTOP_URL }), true);
+    } finally {
+      sync.disabled = false;
+      sync.classList.remove("spinning");
+    }
+  };
+  pick.onchange = async () => {
+    const f = pick.files[0];
+    pick.value = "";
+    if (!f) return;
+    try {
+      const offers = parseJson(await readFile(f));
+      if (!offers.length) return toast(t("importNone"), true);
+      await finishImport(offers);
+    } catch {
+      toast(t("importBadJson"), true);
+    }
+  };
 }
 
 /** Latest offers split into one section per part type. */
@@ -909,6 +971,7 @@ function renderShell() {
         route();
       }),
   );
+  setupHeaderImport();
   $("#footer").textContent = t("disclaimer");
   $("#hq").placeholder = t("searchPlaceholder");
   $("#hs").onsubmit = (e) => {

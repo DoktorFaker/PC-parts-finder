@@ -6,7 +6,7 @@ import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
-import { blockedUntil, classify, classifyAny, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { blockedUntil, classify, classifyAny, classifyConsoleListing, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
@@ -449,6 +449,36 @@ async function handleOffer(env: Env, url: URL, ctx: ExecutionContext) {
   return res;
 }
 
+/**
+ * Price comparison for offers the person imported on their own device (they stay in the browser):
+ * only titles and prices come in, and nothing is stored.
+ */
+async function handleCompare(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as { offers?: Array<{ title?: unknown; price?: unknown }> } | null;
+  const offers = Array.isArray(body?.offers) ? body.offers.slice(0, 500) : [];
+  const stats = await statsByPart(env.DB);
+  const results = offers.map((o) => {
+    const title = String(o?.title ?? "").slice(0, 300);
+    const price = typeof o?.price === "number" && o.price > 0 ? o.price : null;
+    if (!title) return null;
+    const raw: RawListing = { source: "skelbiu", sourceId: "", kind: "used", title, price, url: "" };
+    const c = /\b(playstation|ps ?[345]|xbox|nintendo|switch|steam deck)\b/i.test(title) ? classifyConsoleListing(raw) : classifyAny(raw);
+    const part = c.partId ? partById(c.partId) ?? consoleById(c.partId) : null;
+    const s = c.partId ? stats.get(c.partId) : undefined;
+    return {
+      category: c.category,
+      partId: c.partId,
+      partName: part?.name ?? null,
+      flags: c.flags,
+      newMin: s?.newMin ?? null,
+      usedMedian: s?.usedMedian ?? null,
+      vsNewPct: price && s?.newMin ? Math.round((1 - price / s.newMin) * 100) : null,
+      vsMedianPct: price && s?.usedMedian ? Math.round((1 - price / s.usedMedian) * 100) : null,
+    };
+  });
+  return json({ results }, { maxAge: 0 });
+}
+
 function handleBuild(url: URL) {
   const cpu = CPU_BY_ID.get(url.searchParams.get("cpu") ?? "") ?? null;
   const gpu = GPU_BY_ID.get(url.searchParams.get("gpu") ?? "") ?? null;
@@ -531,6 +561,7 @@ export default {
       if (p === "/api/refresh" && req.method === "POST") return await handleRefresh(env);
       if (p === "/api/live") return await handleLive(url, ctx);
       if (p === "/api/build") return handleBuild(url);
+      if (p === "/api/compare" && req.method === "POST") return await handleCompare(req, env);
       if (p === "/api/status") return await handleStatus(env);
       if (p === "/api/alerts" || p === "/api/alerts/confirm") return await handleAlerts(req, env, url);
       if (p === "/api/admin/state" || p === "/api/admin/ingest") {
