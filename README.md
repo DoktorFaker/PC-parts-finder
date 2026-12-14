@@ -128,6 +128,16 @@ page 1 every run plus `CONSOLE_PAGES_PER_RUN` deeper pages. Listings are sorted 
 "gruodžio 09 d." is stored as `posted_at`, so the Latest feed sorts by real posting time and
 can be limited to today / 3 days / 1 week (default) / 1 month / any time (`/api/latest?days=7&type=console&model=ps5`).
 
+## Import offers from a file
+
+The Latest page has an **Import file** button, and you can also drop files onto that page. It reads files you saved yourself:
+
+- a skelbiu results page saved with Ctrl+S (`.html`);
+- page text you copied, or your own list with one offer per line, as `title | 120 € | Kaunas | link` (`.txt`);
+- a list of offers with `title`, `price`, `city` and `url` fields (`.json`).
+
+Everything happens in the browser (`public/import.js`: FileReader + DOMParser, which never runs the page's scripts or loads its pictures). Nothing is fetched and nothing is uploaded. The offers are kept in this device's localStorage and are mixed into the Latest list, using the same filters. **Remove imported** deletes them.
+
 ## Email alerts
 
 People can save an alert (part type, model, words, price range, city) on `#/alerts`, from the

@@ -236,3 +236,12 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 .chips-row.age { align-items: center; }
 .chips-row.age .muted { font-size: 0.82rem; margin-right: 2px; white-space: nowrap; }
 .searchlist { width: 100%; box-sizing: border-box; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; font: inherit; }
+
+/* Import from a local file */
+.importbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .25rem 0 .75rem; padding: .5rem .75rem;
+  border: 1px dashed var(--line, #ccc); border-radius: 10px; font-size: .9rem; }
+.importbar.empty { color: var(--muted, #777); }
+.importbar.flash { border-style: solid; border-color: var(--accent, #2a7); }
+.importbar .btn.small { padding: .2rem .6rem; font-size: .85rem; }
+.badge.imp { font-size: .75rem; }
+body.dropping #app { outline: 3px dashed var(--accent, #2a7); outline-offset: -6px; }

@@ -1,4 +1,5 @@
 import { STRINGS } from "./i18n.js";
+import { readFile, parseFileText, loadImported, saveImported, clearImported, filterImported } from "./import.js";
 
 // ---------- state & helpers ----------
 const LANGS = Object.keys(STRINGS);
@@ -42,7 +43,7 @@ const DEFAULT_DAYS = "7";
 const SPEC = ["ram", "ssd", "hdd"];
 const CITIES = ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Alytus", "Marijampolė", "Utena"];
 /** skelbiu offers open inside the site; shop offers go to the shop. */
-const offerHref = (l) => (l.source === "skelbiu" ? `#/offer/${encodeURIComponent(l.id)}` : l.url);
+const offerHref = (l) => (l.imported ? l.url || "#/latest" : l.source === "skelbiu" ? `#/offer/${encodeURIComponent(l.id)}` : l.url);
 const SOURCE_NAMES = { skelbiu: "skelbiu.lt", varle: "varle.lt", skytech: "skytech.lt", kaina24: "kaina24.lt", kainos: "kainos.lt" };
 const pct = (n) => (n == null ? "" : n > 0 ? `−${n}%` : n < 0 ? `+${-n}%` : "±0%");
 
@@ -145,7 +146,7 @@ async function pageDeals(q) {
 function dealCard(d) {
   const label = d.partName || t("type_" + (d.category || "other"));
   const link = !d.partId ? null : d.category === "console" ? `#/latest?type=console&model=${esc(d.partId)}` : `#/part/${esc(d.partId)}`;
-  const inTool = d.source === "skelbiu";
+  const inTool = d.source === "skelbiu" && !d.imported;
   const href = esc(offerHref(d));
   const ext = inTool ? "" : ` target="_blank" rel="noopener"`;
   return `<article class="card deal">
@@ -157,11 +158,11 @@ function dealCard(d) {
       <div class="price">${eur(d.price)}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
-      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}</div>
+      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}${d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
       <div class="actions">${
         inTool
           ? `<a class="btn" href="${href}">${t("view")}</a><a class="btn ghost" href="${esc(d.url)}" target="_blank" rel="noopener">skelbiu ↗</a>`
-          : `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${t("open")} ↗</a>`
+          : d.url ? `<a class="btn" href="${esc(d.url)}" target="_blank" rel="noopener">${t("open")} ↗</a>` : ""
       }</div>
     </div></article>`;
 }
@@ -236,7 +237,11 @@ async function pageLatest(q) {
     limit, ...(type && { type }), ...(model && { model }), ...(days !== "0" && { days }), ...(text && { q: text }), ...(max && { max }), ...(min && { min }), ...(city && { city }),
     ...(sort === "price" && { sort: "price" }),
   });
-  const [{ items }, cat] = await Promise.all([api(`/api/latest?${params}`), type === "console" ? getCatalog() : null]);
+  const [{ items: serverItems }, cat] = await Promise.all([api(`/api/latest?${params}`), type === "console" ? getCatalog() : null]);
+  // Offers imported from files on this device are mixed in with the site's own.
+  const imported = loadImported();
+  const myImports = model ? [] : filterImported(imported, { type, text, min, max, city, days });
+  const items = mergeOffers(serverItems, myImports, sort);
   app.innerHTML = `
     <form class="bigsearch" id="bs" role="search">
       <input id="bq" type="search" enterkeyhint="search" placeholder="${esc(t("searchPlaceholder"))}" aria-label="${esc(t("searchBtn"))}">
@@ -246,9 +251,15 @@ async function pageLatest(q) {
       <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
       <div class="head-btns">
         <a class="btn" href="#/searches">⭐ ${t("mySearches")}</a>
+        <button class="btn ghost" id="importbtn" type="button" title="${esc(t("importHint"))}">📂 ${t("importFile")}</button>
         <a class="btn ghost" href="#/alerts">🔔 ${t("navAlerts")}</a>
         <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
       </div>
+    </div>
+    <input id="importfile" type="file" accept=".txt,.html,.htm,.json,text/plain,text/html,application/json" multiple hidden>
+    <div class="importbar ${imported.length ? "" : "empty"}" id="importbar">
+      <span id="importmsg">${imported.length ? t("importedCount", { n: imported.length, shown: myImports.length }) : t("importHint")}</span>
+      ${imported.length ? `<button type="button" class="btn ghost small" id="clearimp">${t("removeImported")}</button>` : ""}
     </div>
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
@@ -273,7 +284,7 @@ async function pageLatest(q) {
       </form>
     </section>
     ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
-    ${!group && items.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
+    ${!group && serverItems.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
     ${await statusLine()}`;
   $("#bs").onsubmit = (e) => {
     e.preventDefault();
@@ -281,6 +292,13 @@ async function pageLatest(q) {
     if (v) go("/search", { q: v });
   };
   $("#refresh").onclick = () => refreshLatest(true);
+  setupImport();
+  const done = sessionStorage.getItem("importResult");
+  if (done) {
+    sessionStorage.removeItem("importResult");
+    $("#importmsg").textContent = `${done} ${t("importedCount", { n: imported.length, shown: myImports.length })}`;
+    $("#importbar").classList.add("flash");
+  }
   showUpdated();
   // Opening the site checks skelbiu for new offers once per visit.
   if (!refreshedThisVisit) refreshLatest(false);
@@ -307,6 +325,79 @@ async function pageLatest(q) {
       offset += limit;
       if (r.items.length < limit) $("#more").remove();
     };
+}
+
+/** The site's offers plus imported ones, without repeats, in the page's sort order. */
+function mergeOffers(server, imported, sort) {
+  if (!imported.length) return server;
+  // A skelbiu ad the site already has ("skelbiu:123") and the same ad imported ("imp-123") show once.
+  const serverIds = new Set(server.map((o) => `imp-${String(o.id).split(":").pop()}`));
+  const extra = imported.filter((o) => !serverIds.has(o.id));
+  const when = (o) => o.postedAt || o.importedAt || o.firstSeen || 0;
+  const key = sort === "price" ? (a, b) => (a.price ?? 1e9) - (b.price ?? 1e9) : (a, b) => when(b) - when(a);
+  // Server offers keep their own order; imported ones slot in where they belong.
+  const out = [...server];
+  for (const o of [...extra].sort(key)) {
+    const at = out.findIndex((s) => key(o, s) < 0);
+    at < 0 ? out.push(o) : out.splice(at, 0, o);
+  }
+  return out;
+}
+
+/** The "Import file" button, and dropping files anywhere on the Latest page. Works offline: nothing is uploaded. */
+function setupImport() {
+  const input = $("#importfile");
+  $("#importbtn").onclick = () => input.click();
+  input.onchange = () => importFiles([...input.files]);
+  if ($("#clearimp"))
+    $("#clearimp").onclick = () => {
+      if (!confirm(t("removeImportedAsk"))) return;
+      clearImported();
+      route();
+    };
+  if (!setupImport.dropReady) {
+    setupImport.dropReady = true;
+    const onLatest = () => ["", "latest"].includes(parseHash().parts[0] || "");
+    document.addEventListener("dragover", (e) => {
+      if (!onLatest() || !e.dataTransfer?.types?.includes("Files")) return;
+      e.preventDefault();
+      document.body.classList.add("dropping");
+    });
+    document.addEventListener("dragleave", (e) => {
+      if (!e.relatedTarget) document.body.classList.remove("dropping");
+    });
+    document.addEventListener("drop", (e) => {
+      document.body.classList.remove("dropping");
+      if (!onLatest() || !e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      importFiles([...e.dataTransfer.files]);
+    });
+  }
+}
+
+async function importFiles(files) {
+  const msg = $("#importmsg");
+  let offers = [];
+  const failed = [];
+  for (const f of files) {
+    if (f.size > 15 * 1024 * 1024) {
+      failed.push(f.name);
+      continue;
+    }
+    try {
+      offers = offers.concat(parseFileText(f.name, await readFile(f)));
+    } catch {
+      failed.push(f.name);
+    }
+  }
+  if (!offers.length) {
+    if (msg) msg.textContent = t("importNone") + (failed.length ? ` (${failed.join(", ")})` : "");
+    $("#importbar")?.classList.remove("empty");
+    return;
+  }
+  const r = saveImported(offers);
+  sessionStorage.setItem("importResult", t("importDone", { n: r.added, u: r.updated }));
+  await route();
 }
 
 /** Latest offers split into one section per part type. */

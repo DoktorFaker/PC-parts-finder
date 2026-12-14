@@ -1,0 +1,343 @@
+// Import offers from a file the person saved on their own computer
+// (a skelbiu results page saved as .html, copied text in a .txt, or a .json list).
+// Everything happens in the browser: the file is read with FileReader, HTML is
+// parsed with DOMParser (which never runs the page's scripts or loads its images),
+// and the offers are kept in localStorage. Nothing is fetched and nothing is sent.
+
+const STORE_KEY = "importedOffers";
+const MAX_STORED = 3000;
+const SKELBIU = "https://www.skelbiu.lt";
+const LT_MONTHS = ["sausio", "vasario", "kovo", "balandzio", "geguzes", "birzelio", "liepos", "rugpjucio", "rugsejo", "spalio", "lapkricio", "gruodzio"];
+const CITY_NAMES = [
+  "Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Alytus", "Marijampolė", "Mažeikiai", "Jonava", "Utena",
+  "Kėdainiai", "Telšiai", "Tauragė", "Ukmergė", "Visaginas", "Palanga", "Plungė", "Kretinga", "Šilutė", "Radviliškis",
+  "Druskininkai", "Gargždai", "Rokiškis", "Biržai", "Elektrėnai", "Jurbarkas", "Garliava", "Vilkaviškis", "Raseiniai",
+  "Anykščiai", "Lentvaris", "Grigiškės", "Prienai", "Kelmė", "Varėna", "Kaišiadorys", "Pasvalys", "Kupiškis", "Zarasai",
+  "Šakiai", "Molėtai", "Skuodas", "Šalčininkai", "Trakai", "Širvintos", "Ignalina", "Neringa", "Birštonas", "Joniškis",
+  "Pakruojis", "Švenčionys", "Kazlų Rūda", "Kalvarija", "Lazdijai", "Rietavas", "Pagėgiai", "Akmenė", "Naujoji Akmenė",
+];
+
+// ---------- small text helpers ----------
+const fold = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "");
+/** An element's text with a space between blocks, so "280 €" and "Vilnius" in separate tags don't run together. */
+function textOf(el) {
+  if (!el) return "";
+  const parts = [];
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) parts.push(c.nodeValue);
+      else if (c.nodeType === 1 && !/^(script|style|noscript|template)$/i.test(c.nodeName)) walk(c);
+    }
+  };
+  walk(el);
+  return clean(parts.join(" "));
+}
+const clean = (s) => String(s ?? "").replace(/ /g, " ").replace(/\s+/g, " ").trim();
+
+/** "1 350,50 €", "350 EUR", "€ 99" → number, or null. */
+export function parseEur(s) {
+  const t = clean(s);
+  const m = t.match(/(\d[\d ]*(?:[.,]\d{1,2})?)\s*(?:€|eur\b|eurų|euru)/i) || t.match(/(?:€|eur)\s*(\d[\d ]*(?:[.,]\d{1,2})?)/i);
+  if (!m) return null;
+  const n = parseFloat(m[1].replace(/ /g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n < 100000 ? n : null;
+}
+
+/** skelbiu's "prieš 5 min.", "vakar", "gruodžio 07 d." → unix seconds, or null. */
+export function parsePosted(text, now = Math.floor(Date.now() / 1000)) {
+  const t = fold(text);
+  const ago = t.match(/pries (\d+) ?(sek|min|val|d|sav|men)/);
+  if (ago) return now - parseInt(ago[1], 10) * { sek: 1, min: 60, val: 3600, d: 86400, sav: 604800, men: 2592000 }[ago[2]];
+  if (/\bvakar\b/.test(t)) return now - 86400;
+  if (/\bsiandien\b/.test(t)) return now - 3600;
+  const date = t.match(/(?:(\d{4}) ?m\.? )?([a-z]+) (\d{1,2}) ?d\b/);
+  if (date) {
+    const m = LT_MONTHS.indexOf(date[2]);
+    if (m >= 0) {
+      let year = date[1] ? parseInt(date[1], 10) : new Date(now * 1000).getUTCFullYear();
+      let ts = Date.UTC(year, m, parseInt(date[3], 10), 12) / 1000;
+      if (!date[1] && ts > now + 86400) ts = Date.UTC(--year, m, parseInt(date[3], 10), 12) / 1000;
+      return Math.floor(ts);
+    }
+  }
+  return null;
+}
+
+/** The posting-time words as written ("prieš 2 val."), to show on the card. */
+function postedWords(text) {
+  const m = clean(text).match(/(prieš \d+ ?\S+|vakar|šiandien|(?:\d{4} m\. )?[a-ząčęėįšųūž]+ \d{1,2} d\.)/i);
+  return m ? m[1] : "";
+}
+
+export function findCity(text) {
+  const t = fold(text);
+  for (const c of CITY_NAMES) if (new RegExp(`(^|[^a-z])${fold(c)}([^a-z]|$)`).test(t)) return c;
+  return "";
+}
+
+// Same rules as the server's src/lib/categorize.ts, so imported offers land in the same type chips.
+const CHIPSET =
+  /\b(a320|a520|b350|b450|b550|x370|x470|x570|a620|b650e?|b850|x670e?|x870e?|h110|b150|z170|h310|b360|b365|h370|z370|z390|h410|b460|h510|b560|z490|z590|h610|b660|b760|z690|z790|b860|z890)(m|i|e)?\b/;
+const RULES = [
+  ["psu", /\b(maitinimo blok\w*|maitinimo saltin\w*|psu|power supply|80 ?plus|(rm|rmx|cx|cxm|hx|hxi|tx|ax|axi|sf|sfx|mwe|cv|focus gx)\s?\d{3,4}\w*|\d{3,4} ?w (gold|bronze|platinum|modul\w*|psu))\b/],
+  ["gpu", /\b(vaizdo (plok\w*|kort\w*)|rtx|gtx|geforce|radeon rx|rx \d{3,4}|gpu|arc [ab]\d{3})\b/],
+  ["psu", /\b([3-9]\d{2}|1[0-6]\d{2}) ?w\b/],
+  ["motherboard", /\b(motinin\w*|pagrindin\w* plok\w*|motherboard|mainboard|mobo)\b/],
+  ["motherboard", CHIPSET],
+  ["cooling", /\b(ausintuv\w*|ausinim\w*|ausintuvas|ventiliator\w*|fans?|cooler\w*|aio|termo past\w*|thermal paste|radiator\w*|wraith|noctua|arctic (freezer|liquid|p12|p14))\b/],
+  ["case", /\b(korpus\w*|case|tower|atx dez\w*|kompiuterio dez\w*)\b/],
+  ["ram", /\b(ddr ?[345]|operatyvin\w*|ram|atmint\w*)\b/],
+  ["ssd", /\b(ssd|nvme|m\.?2)\b/],
+  ["hdd", /\b(hdd|kietasis|kietieji|kietuju|hard (disk|drive)|\d{4} ?rpm)\b/],
+  ["cpu", /\b(procesor\w*|ryzen|core i[3579]|intel core|i[3579] \d{4,5}\w*|xeon|athlon|pentium|celeron|cpu)\b/],
+];
+const CONSOLE = /\b(playstation|ps ?[2345]|xbox|nintendo|switch (oled|lite|2)|steam deck|game ?boy|sega|psp|ps vita)\b/;
+const VALID_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "other"];
+
+export function guessType(title, consolePage = false) {
+  const t = fold(title)
+    .replace(/[-_/|,;:()+]/g, " ")
+    .replace(/(rtx|gtx|rx|arc|ryzen)(\d)/g, "$1 $2")
+    .replace(/\b(i[3579])(\d)/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .replace(/\bsu (originaliu |box |stock )?ausintuv\w*/g, "");
+  if (consolePage || CONSOLE.test(t)) return "console";
+  for (const [type, re] of RULES) if (re.test(t)) return type;
+  return "other";
+}
+
+/** Keep only web links, made absolute; saved skelbiu pages often keep "/skelbimai/…" paths. */
+function safeUrl(href, base = SKELBIU) {
+  if (!href) return "";
+  try {
+    const u = new URL(href.trim(), base);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
+function makeOffer({ title, price, city = "", url = "", postedText = "", type = "", consolePage = false, now }) {
+  title = clean(title).slice(0, 200);
+  if (!title || title.length < 3) return null;
+  const postedAt = parsePosted(postedText, now);
+  const skelbiuId = url.match(/skelbiu\.lt\/.*?-(\d{5,})\.html/)?.[1];
+  const category = VALID_TYPES.includes(type) ? type : guessType(title, consolePage);
+  return {
+    id: `imp-${skelbiuId || hash(`${url}|${title}|${price}`)}`,
+    imported: true,
+    source: url.includes("skelbiu.lt") ? "skelbiu" : url ? hostOf(url) : "import",
+    title,
+    price: price ?? null,
+    city: clean(city) || "",
+    url,
+    posted: postedWords(postedText),
+    postedAt: postedAt ?? now,
+    importedAt: now,
+    category,
+    partId: null,
+  };
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "import";
+  }
+}
+
+function hash(s) {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+// ---------- HTML (a saved skelbiu page, or any page with listings) ----------
+const LISTING_LINK = /skelbiu\.lt\/skelbimai\/.+-\d{5,}\.html|^\/skelbimai\/.+-\d{5,}\.html/;
+
+export function parseHtml(html, now = Math.floor(Date.now() / 1000)) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const pageUrl =
+    doc.querySelector('link[rel="canonical"]')?.getAttribute("href") ||
+    doc.querySelector('meta[property="og:url"]')?.getAttribute("content") ||
+    // Chrome writes "<!-- saved from url=(0062)https://… -->" at the top of saved pages.
+    html.slice(0, 600).match(/saved from url=\(\d+\)(\S+)/)?.[1] ||
+    "";
+  const consolePage = /zaidimu-kompiuteriai|zaidimu-konsoles/.test(pageUrl);
+  const base = /^https?:/.test(pageUrl) ? pageUrl : SKELBIU;
+  const out = [];
+  const seen = new Set();
+
+  const push = (o) => {
+    if (o && !seen.has(o.id)) {
+      seen.add(o.id);
+      out.push(o);
+    }
+  };
+
+  // 1) skelbiu's own list items (mobile and desktop both mark them with data-item-id).
+  const items = doc.querySelectorAll("a.standard-list-item, [data-item-id]");
+  for (const el of items) {
+    if (el.parentElement?.closest("[data-item-id]")) continue; // nested copy of the same ad
+    const text = textOf(el);
+    if (/^\s*parduota\b/i.test(text) || /\bparduota\b/i.test(clean(el.querySelector(".collapsed-info")?.firstChild?.textContent))) continue;
+    const link = el.matches("a[href]") ? el : el.querySelector("a[href*='/skelbimai/']") || el.querySelector("a[href]");
+    const url = safeUrl(link?.getAttribute("href"), base);
+    const title = textOf(el.querySelector(".title, [class*='title'], h2, h3")) || link?.getAttribute("title") || textOf(link);
+    const price = parseEur(textOf(el.querySelector(".price, [class*='price']")) || text);
+    const second = textOf(el.querySelector(".second-line, .second-dataline, [class*='location'], [class*='city']")) || text;
+    push(makeOffer({ title, price, city: findCity(second), url, postedText: second, consolePage, now }));
+  }
+  if (out.length) return out;
+
+  // 2) Any other page: every link to an ad, read together with the smallest block around it that holds a price.
+  for (const a of doc.querySelectorAll("a[href]")) {
+    const href = a.getAttribute("href");
+    if (!LISTING_LINK.test(href) && !/\d{5,}/.test(href)) continue;
+    let box = a;
+    for (let i = 0; i < 6 && box.parentElement && parseEur(textOf(box)) == null; i++) box = box.parentElement;
+    const text = textOf(box);
+    const price = parseEur(text);
+    if (price == null && !LISTING_LINK.test(href)) continue;
+    const title = textOf(a) || a.getAttribute("title") || textOf(box.querySelector("h2, h3, [class*='title']"));
+    push(makeOffer({ title, price, city: findCity(text), url: safeUrl(href, base), postedText: text, consolePage, now }));
+  }
+  if (out.length) return out;
+
+  // 3) No links at all: treat the visible text like a .txt file.
+  return parseText(doc.body?.innerText || doc.body?.textContent || "", now);
+}
+
+// ---------- plain text (copied from a results page, or typed: "title | 120 € | Kaunas | link") ----------
+export function parseText(text, now = Math.floor(Date.now() / 1000)) {
+  const lines = String(text).split(/\r?\n/).map(clean).filter(Boolean);
+  const out = [];
+  const seen = new Set();
+  const push = (o) => o && !seen.has(o.id) && (seen.add(o.id), out.push(o));
+  const URL_RE = /https?:\/\/[^\s|<>"]+/;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // One offer per line, fields split by | ; or tabs.
+    const cells = line.split(/\s*(?:\||\t|;)\s*/).filter(Boolean);
+    if (cells.length >= 2 && cells.some((c) => parseEur(c) != null || /^\d+([.,]\d+)?$/.test(c))) {
+      const url = safeUrl(line.match(URL_RE)?.[0]);
+      const priceCell = cells.find((c) => parseEur(c) != null) ?? cells.find((c) => /^\d+([.,]\d+)?$/.test(c));
+      const price = parseEur(priceCell) ?? parseFloat(priceCell.replace(",", "."));
+      const rest = cells.filter((c) => c !== priceCell && !URL_RE.test(c));
+      const title = rest.find((c) => !findCity(c) || c.length > 25) || rest[0];
+      const city = findCity(rest.filter((c) => c !== title).join(" "));
+      push(makeOffer({ title, price, city, url, postedText: line, now }));
+      continue;
+    }
+    // Copied page text: a price on its own line belongs to the title above it,
+    // and the city / "prieš 2 val." line usually comes right before or after.
+    const price = parseEur(line);
+    if (price == null) continue;
+    const priceOnly = clean(line.replace(/(\d[\d ]*(?:[.,]\d{1,2})?)\s*(€|eur\w*)/i, "")).length < 3;
+    let title = priceOnly ? "" : clean(line.replace(/(\d[\d ]*(?:[.,]\d{1,2})?)\s*(€|eur\w*)/i, "").replace(URL_RE, ""));
+    let j = i - 1;
+    const near = [lines[i - 1], lines[i + 1], lines[i - 2]].filter(Boolean).join(" ");
+    while (!title && j >= 0 && j >= i - 3) {
+      const cand = lines[j--];
+      if (parseEur(cand) != null || URL_RE.test(cand) || (findCity(cand) && cand.length < 40) || /^(prieš|vakar|šiandien)/i.test(cand)) continue;
+      title = cand;
+    }
+    const url = safeUrl([lines[i - 1], line, lines[i + 1]].join(" ").match(URL_RE)?.[0]);
+    push(makeOffer({ title, price, city: findCity(near), url, postedText: near, now }));
+  }
+  return out;
+}
+
+// ---------- JSON (an array of offers, or { items: [...] } / { offers: [...] }) ----------
+export function parseJson(text, now = Math.floor(Date.now() / 1000)) {
+  let data = JSON.parse(text);
+  if (!Array.isArray(data)) data = data.items || data.offers || data.listings || data.results || [];
+  const out = [];
+  const seen = new Set();
+  for (const r of Array.isArray(data) ? data : []) {
+    if (!r || typeof r !== "object") continue;
+    const title = r.title ?? r.name ?? r.pavadinimas;
+    const rawPrice = r.price ?? r.kaina ?? r.priceEur ?? r.eur;
+    const price = typeof rawPrice === "number" ? rawPrice : parseEur(`${rawPrice} €`);
+    const o = makeOffer({
+      title, price, city: r.city ?? r.miestas ?? r.location ?? "", url: safeUrl(r.url ?? r.link ?? r.href ?? ""),
+      postedText: String(r.posted ?? r.date ?? ""), type: r.category ?? r.type, now,
+    });
+    if (o && !seen.has(o.id)) (seen.add(o.id), out.push(o));
+  }
+  return out;
+}
+
+/** Pick the parser from the file name, falling back to what the content looks like. */
+export function parseFileText(name, text, now) {
+  const ext = String(name).toLowerCase().split(".").pop();
+  const head = text.slice(0, 2000).trimStart();
+  if (ext === "json" || /^[[{]/.test(head)) {
+    try {
+      return parseJson(text, now);
+    } catch {
+      if (ext === "json") throw new Error("bad-json");
+    }
+  }
+  if (["html", "htm", "mhtml"].includes(ext) || /<(!doctype|html|body|div|a)\b/i.test(head)) return parseHtml(text, now);
+  return parseText(text, now);
+}
+
+export function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(r.error);
+    r.readAsText(file);
+  });
+}
+
+// ---------- storage ----------
+export function loadImported() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Add offers; a repeat (same ad) replaces the older copy. Returns { added, updated, total }. */
+export function saveImported(offers) {
+  const byId = new Map(loadImported().map((o) => [o.id, o]));
+  let added = 0;
+  let updated = 0;
+  for (const o of offers) {
+    byId.has(o.id) ? updated++ : added++;
+    byId.set(o.id, { ...byId.get(o.id), ...o });
+  }
+  const list = [...byId.values()].sort((a, b) => b.importedAt - a.importedAt).slice(0, MAX_STORED);
+  localStorage.setItem(STORE_KEY, JSON.stringify(list));
+  return { added, updated, total: list.length };
+}
+
+export function clearImported() {
+  localStorage.removeItem(STORE_KEY);
+}
+
+/** Imported offers that pass the Latest page's filters. */
+export function filterImported(list, { type = "", text = "", min = "", max = "", city = "", days = "0", now = Math.floor(Date.now() / 1000) } = {}) {
+  const words = fold(text).split(/\s+/).filter(Boolean);
+  const lo = min === "" ? null : Number(min);
+  const hi = max === "" ? null : Number(max);
+  const since = days && days !== "0" ? now - Number(days) * 86400 : null;
+  return list.filter((o) => {
+    if (type && o.category !== type) return false;
+    if (lo != null && !(o.price >= lo)) return false;
+    if (hi != null && !(o.price != null && o.price <= hi)) return false;
+    if (city && fold(o.city) !== fold(city)) return false;
+    if (since && (o.postedAt || o.importedAt) < since) return false;
+    if (words.length) {
+      const hay = fold(`${o.title} ${o.city}`);
+      if (!words.every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
