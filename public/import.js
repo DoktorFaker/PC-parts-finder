@@ -356,9 +356,16 @@ export async function compareImported() {
   const list = loadImported();
   const todo = list.filter((o) => !o.compared);
   if (!todo.length) return 0;
-  const byId = new Map(list.map((o) => [o.id, o]));
-  for (let i = 0; i < todo.length; i += 500) {
-    const chunk = todo.slice(i, i + 500);
+  const done = new Map((await compareOffers(todo)).map((o) => [o.id, o]));
+  localStorage.setItem(STORE_KEY, JSON.stringify(list.map((o) => done.get(o.id) || o)));
+  return todo.length;
+}
+
+/** Add the site's part match and price comparison to each offer (only titles and prices are sent). */
+async function compareOffers(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i += 500) {
+    const chunk = list.slice(i, i + 500);
     const r = await fetch("/api/compare", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -368,18 +375,62 @@ export async function compareImported() {
     const { results } = await r.json();
     chunk.forEach((o, k) => {
       const c = results?.[k];
-      if (!c) return;
-      byId.set(o.id, {
-        ...o,
-        compared: true,
-        category: c.category && c.category !== "other" ? c.category : o.category,
-        partId: c.partId, partName: c.partName, newMin: c.newMin, usedMedian: c.usedMedian,
-        vsNewPct: c.vsNewPct, vsMedianPct: c.vsMedianPct, flags: c.flags || [],
-      });
+      out.push(
+        !c
+          ? o
+          : {
+              ...o,
+              compared: true,
+              category: c.category && c.category !== "other" ? c.category : o.category,
+              partId: c.partId, partName: c.partName, newMin: c.newMin, usedMedian: c.usedMedian,
+              vsNewPct: c.vsNewPct, vsMedianPct: c.vsMedianPct, flags: c.flags || [],
+            },
+      );
     });
   }
-  localStorage.setItem(STORE_KEY, JSON.stringify([...byId.values()]));
-  return todo.length;
+  return out;
+}
+
+// ---------- offers synced to the site (KV), shown on every device ----------
+const CLOUD_KEY = "cloudOffers";
+const CLOUD_AT = "cloudOffersAt";
+
+export function loadCloud() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CLOUD_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Load the synced offers from /api/offers. Returns true when the list changed since the last visit.
+ * The previous copy stays in localStorage, so the list also shows offline.
+ */
+export async function refreshCloud(now = Math.floor(Date.now() / 1000)) {
+  const r = await fetch("/api/offers", { cache: "no-store" });
+  if (!r.ok) throw new Error(`offers ${r.status}`);
+  const savedAt = r.headers.get("x-saved-at") || "";
+  const text = await r.text();
+  const stamp = savedAt && savedAt !== "0" ? savedAt : `${text.length}:${hash(text)}`;
+  if (stamp === localStorage.getItem(CLOUD_AT)) return false;
+  let list = parseJson(text, now).map((o) => ({ ...o, imported: true, cloud: true, importedAt: Number(savedAt) || now }));
+  try {
+    list = await compareOffers(list);
+  } catch {
+    // Show them without the comparison rather than not at all.
+  }
+  localStorage.setItem(CLOUD_KEY, JSON.stringify(list));
+  localStorage.setItem(CLOUD_AT, stamp);
+  return true;
+}
+
+/** Offers imported on this device plus the synced ones (a local copy wins over the synced one). */
+export function loadAllOffers() {
+  const mine = loadImported();
+  const ids = new Set(mine.map((o) => o.id));
+  return [...mine, ...loadCloud().filter((o) => !ids.has(o.id))];
 }
 
 /** The Desktop Search Bridge running on this computer. */

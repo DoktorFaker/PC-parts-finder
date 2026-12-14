@@ -1,5 +1,5 @@
 // Offline shell: cache the app files; always go to the network for /api.
-const CACHE = "lt-pc-deals-v10";
+const CACHE = "lt-pc-deals-v11";
 const SHELL = ["/", "/index.html", "/app.js", "/i18n.js", "/import.js", "/styles.css", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) =>

@@ -21,6 +21,9 @@ export interface Env {
   /** "0": the Worker doesn't read skelbiu / shops itself (they block Cloudflare); a GitHub job sends offers instead. */
   SCRAPE_FROM_WORKER?: string;
   ADMIN_TOKEN?: string;
+  /** Offers synced from the desktop bridge (POST /api/offers with Bearer SYNC_SECRET). */
+  OFFERS_KV?: KVNamespace;
+  SYNC_SECRET?: string;
   /** Email alerts: a Resend API key (secret), or a Cloudflare send_email binding. */
   RESEND_API_KEY?: string;
   ALERT_FROM?: string;

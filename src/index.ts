@@ -12,6 +12,7 @@ import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
 import { searchKainos } from "./scrapers/kainos";
 import type { RawListing } from "./scrapers/common";
+import { handleOffers } from "./offers";
 import { crawlState, ingest, type IngestBody } from "./ingest";
 import { checkAlerts, confirmAlert, createAlert, deleteAlert, emailConfigured, listAlerts, type AlertInput } from "./alerts";
 
@@ -541,6 +542,8 @@ export default {
     const url = new URL(req.url);
     const p = url.pathname;
     try {
+      // Synced offers live in KV, not D1: answer before touching the database.
+      if (p === "/api/offers") return await handleOffers(req, env);
       if (p.startsWith("/api/")) await ensureSchema(env.DB);
       if (p === "/api/catalog")
         return json(

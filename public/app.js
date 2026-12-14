@@ -1,5 +1,5 @@
 import { STRINGS } from "./i18n.js";
-import { readFile, parseFileText, parseJson, loadImported, saveImported, clearImported, filterImported, compareImported, fetchDesktopOffers, bridgeSearch, BRIDGE, DESKTOP_URL } from "./import.js";
+import { readFile, parseFileText, parseJson, loadImported, saveImported, clearImported, filterImported, compareImported, refreshCloud, loadAllOffers, fetchDesktopOffers, bridgeSearch, BRIDGE, DESKTOP_URL } from "./import.js";
 
 // ---------- state & helpers ----------
 const LANGS = Object.keys(STRINGS);
@@ -77,7 +77,9 @@ function go(path, params) {
   location.hash = `#${path}${qs ? "?" + qs : ""}`;
 }
 
+let routeSeq = 0;
 async function route() {
+  routeSeq++;
   const { parts, q } = parseHash();
   const top = { gpus: "prices", cpus: "prices", part: "prices", offer: "latest" }[parts[0]] || parts[0] || "latest";
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === top));
@@ -158,7 +160,7 @@ function dealCard(d) {
       <div class="price">${eur(d.price)}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
-      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}${d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
+      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}${d.cloud ? ` · <span class="badge imp">☁ ${t("syncedBadge")}</span>` : d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
       <div class="actions">${
         inTool
           ? `<a class="btn" href="${href}">${t("view")}</a><a class="btn ghost" href="${esc(d.url)}" target="_blank" rel="noopener">skelbiu ↗</a>`
@@ -237,9 +239,16 @@ async function pageLatest(q) {
     limit, ...(type && { type }), ...(model && { model }), ...(days !== "0" && { days }), ...(text && { q: text }), ...(max && { max }), ...(min && { min }), ...(city && { city }),
     ...(sort === "price" && { sort: "price" }),
   });
-  const [{ items: serverItems }, cat] = await Promise.all([api(`/api/latest?${params}`), type === "console" ? getCatalog() : null]);
+  const seq = routeSeq;
+  const [{ items: serverItems }, cat, status] = await Promise.all([
+    api(`/api/latest?${params}`),
+    type === "console" ? getCatalog() : null,
+    statusLine(),
+  ]);
+  // A newer render started while this one waited (e.g. synced offers arrived): let that one win.
+  if (seq !== routeSeq) return;
   // Offers imported from files on this device are mixed in with the site's own.
-  const imported = loadImported();
+  const imported = loadAllOffers();
   // The "Posted" filter only hides imported offers when the person picked an age themselves.
   const myImports = model ? [] : filterImported(imported, { type, text, min, max, city, days: q.has("days") ? days : "0" });
   const items = mergeOffers(serverItems, myImports, sort);
@@ -261,7 +270,7 @@ async function pageLatest(q) {
     <input id="importfile" type="file" accept=".txt,.html,.htm,.json,text/plain,text/html,application/json" multiple hidden>
     <div class="importbar ${imported.length ? "" : "empty"}" id="importbar">
       <span id="importmsg">${imported.length ? t("importedCount", { n: imported.length, shown: myImports.length }) : t("importHint")}</span>
-      ${imported.length ? `<button type="button" class="btn ghost small" id="clearimp">${t("removeImported")}</button>` : ""}
+      ${loadImported().length ? `<button type="button" class="btn ghost small" id="clearimp">${t("removeImported")}</button>` : ""}
     </div>
     <div class="chips-row">${["", ...ALL_TYPES]
       .map((c) => `<button type="button" data-type="${c}" class="chip-btn ${c === type ? "on" : ""}">${c ? t("type_" + c) : t("all")}</button>`)
@@ -287,7 +296,7 @@ async function pageLatest(q) {
     </section>
     ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
     ${!group && serverItems.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
-    ${await statusLine()}`;
+    ${status}`;
   if (text && $("#bq")) $("#bq").value = text;
   $("#bs").onsubmit = (e) => {
     e.preventDefault();
@@ -1042,5 +1051,9 @@ function renderShell() {
 window.addEventListener("hashchange", route);
 renderShell();
 route();
+// Offers synced from the desktop (kept on the site) show on every device: load them, and redraw if they changed.
+refreshCloud()
+  .then((changed) => changed && ["", "latest"].includes(parseHash().parts[0] || "") && route())
+  .catch(() => {});
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

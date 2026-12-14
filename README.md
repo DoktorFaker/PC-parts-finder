@@ -138,6 +138,17 @@ The Latest page has an **Import file** button, and you can also drop files onto 
 
 Everything happens in the browser (`public/import.js`: FileReader + DOMParser, which never runs the page's scripts or loads its pictures). Nothing is fetched and nothing is uploaded. The offers are kept in this device's localStorage and are mixed into the Latest list, using the same filters. **Remove imported** deletes them.
 
+### Synced offers for every device (KV)
+
+Your desktop app can store its offers on the site, so a phone or tablet sees them even when the PC is off.
+
+- `POST /api/offers` with `Authorization: Bearer <SYNC_SECRET>` and a JSON array of `{ id, source, title, price, city, url }` replaces the list in the KV namespace `OFFERS_KV` (key `latest_offers`). It answers `{ "saved": n }`. Each offer is cleaned on the way in: text is trimmed, prices are made numbers, and non-http links are dropped. Up to 5,000 offers.
+- `GET /api/offers` returns that array, or `[]` if there is none.
+- Every page load fetches `/api/offers` and shows the offers on Latest with a "☁ synced" tag and the price comparison. When the list hasn't changed since the last visit, the stored copy is used.
+- Setup: the namespace already exists, and its id is in `wrangler.toml`. Set the secret once with `npx wrangler secret put SYNC_SECRET`, or in Dashboard → Worker → Settings → Variables and Secrets.
+
+Example: `curl -X POST https://<site>/api/offers -H "Authorization: Bearer $SYNC_SECRET" -H "content-type: application/json" --data @offers.json`
+
 ### Desktop Search Bridge
 
 **🗂 Search My Categories** sits next to the search boxes: in the header, on Latest and on the Search page. It calls `http://localhost:8765/search?q=…` on your own computer and waits as long as needed, since a deep search takes 30–90 s. While it waits, a panel shows a spinner, a seconds counter and a Cancel button. The bridge returns `{ id, source, title, price, city, url }` items, which are merged like any import. Latest then opens filtered to the same words, at any age.
