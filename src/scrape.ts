@@ -264,7 +264,7 @@ export async function saveCrawled(db: D1Database, items: Classified[], now: numb
     .filter((l) => l.price !== null)
     .map((l) =>
       upsert.bind(`${l.source}:${l.sourceId}`, l.source, l.kind, l.category, l.partId, l.title, l.price, l.city ?? null,
-        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now, l.details ?? null, parsePostedAge(l.posted, now)),
+        l.url, l.image ?? null, l.posted ?? null, l.flags.join(","), now, l.details ?? null, l.postedAt ?? parsePostedAge(l.posted, now)),
     );
   // D1 batches are limited in size; 50 rows per batch is safe.
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
@@ -356,12 +356,19 @@ export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
   await setMeta(env.DB, "vinted_last", String(now));
   const errors: string[] = [];
   const items: Classified[] = [];
+  const refused = new Set<string>();
   for (const [country, path] of VINTED_PAGES) {
+    if (refused.has(country)) continue;
+    // A short pause between pages, so the requests don't arrive as a burst.
+    if (items.length || errors.length) await new Promise((r) => setTimeout(r, 3000));
     try {
-      const raw = await fetchVintedPage(country, path);
+      const raw = (await fetchVintedPage(country, path)).map((r) => ({ ...r, postedAt: now }));
       items.push(...raw.map((r) => (path.includes("3002") ? classifyConsoleListing(r) : classifyAny(r))));
     } catch (e) {
-      errors.push((e as Error).message);
+      const msg = (e as Error).message;
+      errors.push(msg);
+      // Vinted asked us to slow down or refused: leave that country alone until the next run.
+      if (/HTTP (403|429)|bot check/.test(msg)) refused.add(country);
     }
   }
   const saved = items.length ? await saveCrawled(env.DB, items, now) : 0;

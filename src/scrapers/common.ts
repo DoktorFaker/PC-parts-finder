@@ -10,6 +10,8 @@ export interface RawListing {
   image?: string;
   city?: string;
   posted?: string;
+  /** Unix time the ad was posted, when the source gives no "prieš 5 min." text (Vinted: first seen on the newest-first page). */
+  postedAt?: number;
   inStock?: boolean;
   /** Price-comparison sites: the shop category ("vaizdo plokštės", "kietieji diskai"). */
   shopCategory?: string;
