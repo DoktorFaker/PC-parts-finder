@@ -44,7 +44,7 @@ const SPEC = ["ram", "ssd", "hdd"];
 const CITIES = ["Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys", "Alytus", "Marijampolė", "Utena"];
 /** skelbiu offers open inside the site; shop offers go to the shop. */
 const offerHref = (l) => (l.imported ? l.url || "#/latest" : l.source === "skelbiu" ? `#/offer/${encodeURIComponent(l.id)}` : l.url);
-const SOURCE_NAMES = { skelbiu: "skelbiu.lt", varle: "varle.lt", skytech: "skytech.lt", kaina24: "kaina24.lt", kainos: "kainos.lt" };
+const SOURCE_NAMES = { skelbiu: "skelbiu.lt", varle: "varle.lt", skytech: "skytech.lt", kaina24: "kaina24.lt", kainos: "kainos.lt", vinted: "Vinted" };
 const pct = (n) => (n == null ? "" : n > 0 ? `−${n}%` : n < 0 ? `+${-n}%` : "±0%");
 
 function badge(n, label) {

@@ -1,5 +1,5 @@
 export interface RawListing {
-  source: "skelbiu" | "varle" | "skytech" | "kaina24" | "kainos";
+  source: "skelbiu" | "varle" | "skytech" | "kaina24" | "kainos" | "vinted";
   sourceId: string;
   kind: "used" | "new";
   title: string;

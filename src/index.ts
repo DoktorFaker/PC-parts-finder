@@ -6,7 +6,7 @@ import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
-import { blockedUntil, classify, classifyAny, classifyConsoleListing, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, type Env } from "./scrape";
+import { blockedUntil, classify, classifyAny, classifyConsoleListing, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, runVinted, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
@@ -528,6 +528,7 @@ async function handleStatus(env: Env) {
       lastRun: last ? JSON.parse(last) : null,
       lastRefresh: refreshed ? parseInt(refreshed, 10) : null,
       consoleRun: JSON.parse((await getMeta(env.DB, "console_run")) ?? "null"),
+      vintedRun: JSON.parse((await getMeta(env.DB, "vinted_run")) ?? "null"),
       pausedUntil: { skelbiu: await blockedUntil(env.DB, "skelbiu"), shops: await blockedUntil(env.DB, "shops") },
       counts: counts.results,
       skelbiuByType: byType.results,
@@ -593,7 +594,10 @@ export default {
     // Consoles + email alerts run on their own cron (a separate invocation with its own request budget).
     if (event.cron === ALERT_CRON) {
       ctx.waitUntil(
-        runConsoles(env)
+        runVinted(env)
+          .then((r) => r && console.log("vinted", r))
+          .catch((e) => console.log("vinted failed", e))
+          .then(() => runConsoles(env))
           .then((r) => console.log("consoles", r))
           .then(() => checkAlerts(env, Math.floor(Date.now() / 1000)))
           .then((r) => console.log(`alerts: checked ${r.checked}, sent ${r.sent}`, r.errors)),

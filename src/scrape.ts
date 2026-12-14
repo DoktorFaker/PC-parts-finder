@@ -4,6 +4,7 @@ import { commonFlags, isWholeSystem, matchTitle, normalize, type AnyCategory } f
 import { detectType, type PartType } from "./lib/categorize";
 import { SPEC_BY_ID, SPEC_PARTS, matchSpec } from "./data/storage";
 import type { RawListing } from "./scrapers/common";
+import { VINTED_PAGES, fetchVintedPage } from "./scrapers/vinted";
 import { CONSOLE_CATEGORY, PAGE_SIZE, fetchLatestPage, parsePostedAge, searchSkelbiu } from "./scrapers/skelbiu";
 import { CONSOLE_BY_ID, classifyConsole } from "./data/consoles";
 import { searchVarle } from "./scrapers/varle";
@@ -337,6 +338,33 @@ export async function crawlConsoles(db: D1Database, deepPages: number, now: numb
 }
 
 /** Second cron: consoles crawl in its own invocation (own request / CPU / D1 budget). */
+/**
+ * Vinted LT/PL, twice a day (04:00 and 16:00 UTC, i.e. 06:00 and 18:00 in Vilnius in winter),
+ * plus once right after this is first deployed so the result shows in /api/status.
+ */
+export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
+  await ensureSchema(env.DB);
+  const d = new Date(now * 1000);
+  const last = parseInt((await getMeta(env.DB, "vinted_last")) ?? "0", 10) || 0;
+  const due = ([4, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 15) || last === 0;
+  if (!due || now - last < 3600) return null;
+  await setMeta(env.DB, "vinted_last", String(now));
+  const errors: string[] = [];
+  const items: Classified[] = [];
+  for (const [country, path] of VINTED_PAGES) {
+    try {
+      const raw = await fetchVintedPage(country, path);
+      items.push(...raw.map((r) => (path.includes("3002") ? classifyConsoleListing(r) : classifyAny(r))));
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+  }
+  const saved = items.length ? await saveCrawled(env.DB, items, now) : 0;
+  const result = { at: now, saved, found: items.length, errors };
+  await setMeta(env.DB, "vinted_run", JSON.stringify(result));
+  return result;
+}
+
 export async function runConsoles(env: Env) {
   await ensureSchema(env.DB);
   if (env.SCRAPE_FROM_WORKER === "0") return { at: Math.floor(Date.now() / 1000), error: "skipped: offers come from the GitHub job" };
