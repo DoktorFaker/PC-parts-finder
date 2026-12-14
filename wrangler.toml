@@ -19,7 +19,7 @@ database_id = "c73736b5-5626-4066-bbba-4757896d7f1c"
 #   npx wrangler secret put SYNC_SECRET   (or Dashboard > Worker > Settings > Variables and Secrets)
 [[kv_namespaces]]
 binding = "OFFERS_KV"
-id = "b6068713aaa142f59df50fdaa5c30fae"
+id = "675e0147244d4df9b83a555ca0324678"  # Piotr's namespace "OFFERS_KV"
 
 # Scrape a small batch of parts every 15 minutes so each run stays under the
 # free-plan limit of 50 outgoing requests
