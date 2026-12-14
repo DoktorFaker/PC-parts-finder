@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
+from urllib.parse import urlparse, urlunparse
 from playwright.sync_api import sync_playwright
 
 CATEGORIES_FILE = Path("categories.txt")
@@ -18,6 +18,7 @@ PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 MAX_PAGES_PER_URL = 3
 
+
 def parse_proxy(proxy_str: str):
     if not proxy_str:
         return None
@@ -29,6 +30,7 @@ def parse_proxy(proxy_str: str):
         cfg["password"] = p.password
     return cfg
 
+
 def apply_params(base_url: str, page_num: int = 1) -> str:
     parsed = urlparse(base_url)
     path = parsed.path.rstrip("/")
@@ -38,39 +40,82 @@ def apply_params(base_url: str, page_num: int = 1) -> str:
         path = f"{path}/"
     return urlunparse(parsed._replace(path=path))
 
+
 def extract_cards(page):
     return page.evaluate(r"""() => {
         const results = [];
         document.querySelectorAll("a[href*='/skelbimai/']").forEach(a => {
             const href = a.href || "";
             if (!/-\d+\.html/.test(href)) return;
+
             const card = a.closest("li, article, div[class*='item'], div[class*='ad'], tr") || a.parentElement?.parentElement;
             if (!card) return;
+
             const text = card.innerText || "";
             const priceMatch = text.match(/(\d[\d\s]{0,6})\s*€/);
             if (!priceMatch) return;
+
             const price = parseInt(priceMatch[1].replace(/\s+/g, ""), 10);
             if (isNaN(price) || price <= 0) return;
+
             const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 3 && !l.includes("€"));
             const title = (a.innerText.trim().length > 4 ? a.innerText.trim() : lines[0]) || "Listing";
 
-            const imgEl = card.querySelector("img");
+            // Extract real thumbnail URL (handling skelbiu.lt lazy-loading attributes)
             let img = "";
-            if (imgEl) {
-                img = imgEl.getAttribute("data-src") || imgEl.getAttribute("data-original") || imgEl.src || "";
-                if (img.startsWith("//")) img = "https:" + img;
+            const imgs = card.querySelectorAll("img");
+            for (const imgEl of imgs) {
+                const candidates = [
+                    imgEl.getAttribute("data-src"),
+                    imgEl.getAttribute("data-original"),
+                    imgEl.getAttribute("data-lazy"),
+                    imgEl.getAttribute("data-srcset")?.split(" ")[0],
+                    imgEl.getAttribute("srcset")?.split(" ")[0],
+                    imgEl.getAttribute("src"),
+                    imgEl.currentSrc
+                ];
+                for (let c of candidates) {
+                    if (!c) continue;
+                    c = c.trim();
+                    if (c.startsWith("data:") || c.includes("blank") || c.includes("placeholder") || c.includes("pixel")) continue;
+                    if (c.startsWith("//")) c = "https:" + c;
+                    if (c.startsWith("/")) c = window.location.origin + c;
+                    if (c.startsWith("http")) {
+                        img = c;
+                        break;
+                    }
+                }
+                if (img) break;
             }
 
-            results.push({ title: title.replace(/\s+/g, " ").trim(), price, url: href, image: img });
+            // Fallback: check inline CSS background-image
+            if (!img) {
+                const bgEl = card.querySelector("[style*='background-image']");
+                if (bgEl) {
+                    const bgMatch = (bgEl.style.backgroundImage || "").match(/url\(["']?(.*?)["']?\)/);
+                    if (bgMatch && bgMatch[1] && !bgMatch[1].startsWith("data:")) {
+                        img = bgMatch[1].startsWith("//") ? "https:" + bgMatch[1] : bgMatch[1];
+                    }
+                }
+            }
+
+            results.push({
+                title: title.replace(/\s+/g, " ").trim(),
+                price,
+                url: href,
+                image: img
+            });
         });
         return results;
     }""")
+
 
 def upload_to_cloudflare(offers):
     if not offers:
         print("No offers collected; skipping upload.")
         return
-    print(f"Uploading {len(offers)} offers to Cloudflare KV ({WORKER_URL})...")
+    with_images = sum(1 for o in offers if o.get("image"))
+    print(f"Uploading {len(offers)} offers ({with_images} with images) to Cloudflare KV ({WORKER_URL})...")
     req = urllib.request.Request(
         WORKER_URL,
         data=json.dumps(offers, ensure_ascii=False).encode("utf-8"),
@@ -89,6 +134,7 @@ def upload_to_cloudflare(offers):
         print(f"Cloudflare HTTP {e.code} error body: {body}")
         raise
 
+
 def main():
     main_urls = [
         l.strip() for l in CATEGORIES_FILE.read_text(encoding="utf-8").splitlines()
@@ -103,6 +149,7 @@ def main():
             locale="lt-LT",
             viewport={"width": 1366, "height": 768}
         )
+        # Block downloading image/font/media bytes to save proxy GBs (DOM URLs remain intact)
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
@@ -113,16 +160,22 @@ def main():
                 try:
                     page.goto(target, wait_until="domcontentloaded", timeout=45000)
                     page.wait_for_timeout(3500 if (idx == 1 and page_num == 1) else 2200)
-                    page.evaluate("""() => {
+                    # Dismiss cookie consent and scroll through page so lazy-loaded attributes populate
+                    page.evaluate("""async () => {
                         const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
                         if (btn) btn.click();
-                        window.scrollTo(0, document.body.scrollHeight / 2);
+                        for (let y = 0; y < document.body.scrollHeight; y += 600) {
+                            window.scrollTo(0, y);
+                            await new Promise(r => setTimeout(r, 120));
+                        }
                     }""")
-                    page.wait_for_timeout(1200)
+                    page.wait_for_timeout(1000)
                     items = extract_cards(page)
                     if not items:
                         break
                     for item in items:
+                        if item["price"] < 10 or item["price"] > 3500:
+                            continue
                         if item["url"] not in seen_urls:
                             seen_urls.add(item["url"])
                             all_offers.append({
@@ -133,7 +186,8 @@ def main():
                                 "city": "LT",
                                 "url": item["url"],
                                 "image": item["image"],
-                                "imageUrl": item["image"]
+                                "imageUrl": item["image"],
+                                "thumbnail": item["image"]
                             })
                     print(f"   -> Collected {len(all_offers)} unique offers")
                 except Exception as e:
@@ -144,6 +198,7 @@ def main():
         browser.close()
 
     upload_to_cloudflare(all_offers)
+
 
 if __name__ == "__main__":
     main()
