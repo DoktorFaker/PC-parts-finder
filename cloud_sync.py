@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from playwright.sync_api import sync_playwright
 
 CATEGORIES_FILE = Path("categories.txt")
@@ -17,6 +17,16 @@ SYNC_SECRET = os.environ["SYNC_SECRET"].strip()
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
 MAX_PAGES_PER_URL = 3
+
+# Direct search fallbacks so skelbiu.lt never redirects to homepage VIP ads
+SEARCH_QUERIES = [
+    "https://www.skelbiu.lt/skelbimai/?keywords=vaizdo+plokste&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=procesorius&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=pagrindine+plokste&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=zaidimu+kompiuteris&category_id=322",
+    "https://www.skelbiu.lt/skelbimai/?keywords=rtx",
+    "https://www.skelbiu.lt/skelbimai/?keywords=ryzen",
+]
 
 
 def parse_proxy(proxy_str: str):
@@ -31,14 +41,14 @@ def parse_proxy(proxy_str: str):
     return cfg
 
 
-def apply_params(base_url: str, page_num: int = 1) -> str:
+def build_page_url(base_url: str, page_num: int = 1) -> str:
     parsed = urlparse(base_url)
-    path = parsed.path.rstrip("/")
+    params = parse_qs(parsed.query)
     if page_num > 1:
-        path = f"{path}/{page_num}/"
-    else:
-        path = f"{path}/"
-    return urlunparse(parsed._replace(path=path))
+        params["page"] = [str(page_num)]
+    elif "page" in params:
+        del params["page"]
+    return urlunparse(parsed._replace(query=urlencode(params, doseq=True)))
 
 
 def extract_cards(page):
@@ -134,10 +144,6 @@ def upload_to_cloudflare(offers):
 
 
 def main():
-    main_urls = [
-        l.strip() for l in CATEGORIES_FILE.read_text(encoding="utf-8").splitlines()
-        if l.strip().startswith("http")
-    ]
     all_offers, seen_urls = [], set()
     proxy_cfg = parse_proxy(PROXY_URL)
 
@@ -156,30 +162,46 @@ def main():
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
-        for idx, base_url in enumerate(main_urls, start=1):
+        # Warm up session on homepage first so subsequent search navigations carry cookies + Referer
+        try:
+            page.goto("https://www.skelbiu.lt/", wait_until="domcontentloaded", timeout=45000)
+            page.wait_for_timeout(3000)
+            page.evaluate("""() => {
+                const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
+                if (btn) btn.click();
+            }""")
+            page.wait_for_timeout(1000)
+        except Exception as e:
+            print(f"Homepage warmup note: {e}")
+
+        for idx, base_url in enumerate(SEARCH_QUERIES, start=1):
             for page_num in range(1, MAX_PAGES_PER_URL + 1):
-                target = apply_params(base_url, page_num=page_num)
-                print(f"[{idx}/{len(main_urls)}] Page {page_num}: {target}")
+                target = build_page_url(base_url, page_num=page_num)
+                print(f"[{idx}/{len(SEARCH_QUERIES)}] Page {page_num}: {target}")
                 try:
-                    resp = page.goto(target, wait_until="domcontentloaded", timeout=45000)
+                    resp = page.goto(target, wait_until="domcontentloaded", referer="https://www.skelbiu.lt/", timeout=45000)
                     status = resp.status if resp else "no-resp"
-                    page.wait_for_timeout(4500 if (idx == 1 and page_num == 1) else 2500)
+                    page.wait_for_timeout(2500)
                     title = page.title()
-                    print(f"   -> HTTP {status} | Title: {title[:60]}")
+                    final_url = page.url
+                    print(f"   -> HTTP {status} | URL: {final_url[:75]} | Title: {title[:45]}")
+
+                    # If skelbiu redirected to homepage, skip instead of scraping homepage VIP ads
+                    if urlparse(final_url).path.rstrip("/") == "":
+                        print("   -> Redirected to homepage; skipping.")
+                        break
 
                     page.evaluate("""async () => {
-                        const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
-                        if (btn) btn.click();
                         for (let y = 0; y < document.body.scrollHeight; y += 600) {
                             window.scrollTo(0, y);
                             await new Promise(r => setTimeout(r, 120));
                         }
                     }""")
-                    page.wait_for_timeout(1200)
+                    page.wait_for_timeout(1000)
                     items = extract_cards(page)
                     print(f"   -> Raw cards matched on page: {len(items)}")
                     if not items:
-                        continue
+                        break
                     for item in items:
                         if item["price"] < 10 or item["price"] > 3500:
                             continue
@@ -199,6 +221,7 @@ def main():
                     print(f"   -> Total unique offers so far: {len(all_offers)}")
                 except Exception as e:
                     print(f"   -> Page error: {e}")
+                    break
                 time.sleep(1.5)
 
         browser.close()
