@@ -2,7 +2,7 @@ name: Cloud Sync Offers (Proxy)
 
 on:
   schedule:
-    - cron: '0 */4 * * *'
+    - cron: '0 4,16 * * *'  # twice a day: 06:00 and 18:00 Vilnius (winter time)
   workflow_dispatch:
 
 jobs:
