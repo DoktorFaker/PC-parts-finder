@@ -235,3 +235,4 @@ body[data-page="latest"] .hsearch { visibility: hidden; }
 .chips-row.small .chip-btn { font-size: 0.82rem; padding: 4px 10px; }
 .chips-row.age { align-items: center; }
 .chips-row.age .muted { font-size: 0.82rem; margin-right: 2px; white-space: nowrap; }
+.searchlist { width: 100%; box-sizing: border-box; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; font: inherit; }

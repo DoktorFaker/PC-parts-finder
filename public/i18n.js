@@ -1,6 +1,13 @@
 // UI strings. Add a language by adding a key with the same fields.
 export const STRINGS = {
   en: {
+    mySearches: "My searches",
+    mySearchesIntro: "Your list of searches, one per line. Each one opens skelbiu.lt results, newest first, in the PC parts or consoles section with one tap. Saved on this device.",
+    openParts: "PC parts on skelbiu",
+    openConsoles: "Consoles on skelbiu",
+    noSearches: "No searches yet. Add some below, one per line.",
+    editSearches: "Edit list",
+    saveSearches: "Save list",
     agoFmt: "{n} ago",
     type_console: "Consoles",
     allModels: "All models",
@@ -197,6 +204,13 @@ export const STRINGS = {
     install: "Install app",
   },
   pl: {
+    mySearches: "Moje wyszukiwania",
+    mySearchesIntro: "Twoja lista wyszukiwań, jedno w linii. Każde jednym dotknięciem otwiera wyniki skelbiu.lt (od najnowszych) w dziale części PC lub konsol. Zapisane na tym urządzeniu.",
+    openParts: "Części PC na skelbiu",
+    openConsoles: "Konsole na skelbiu",
+    noSearches: "Brak wyszukiwań. Dodaj poniżej, jedno w linii.",
+    editSearches: "Edytuj listę",
+    saveSearches: "Zapisz listę",
     agoFmt: "{n} temu",
     type_console: "Konsole",
     allModels: "Wszystkie modele",
@@ -392,6 +406,13 @@ export const STRINGS = {
     install: "Zainstaluj aplikację",
   },
   lt: {
+    mySearches: "Mano paieškos",
+    mySearchesIntro: "Jūsų paieškų sąrašas, po vieną eilutėje. Kiekviena vienu paspaudimu atidaro skelbiu.lt rezultatus (naujausi viršuje) kompiuterių dalių arba konsolių skyriuje. Išsaugota šiame įrenginyje.",
+    openParts: "PC dalys skelbiu",
+    openConsoles: "Konsolės skelbiu",
+    noSearches: "Paieškų dar nėra. Pridėkite žemiau, po vieną eilutėje.",
+    editSearches: "Redaguoti sąrašą",
+    saveSearches: "Išsaugoti sąrašą",
     type_console: "Konsolės",
     allModels: "Visi modeliai",
     postedWithin: "Įdėta",

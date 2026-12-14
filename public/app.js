@@ -95,6 +95,7 @@ async function route() {
     if (parts[0] === "build") return await pageBuild(q);
     if (parts[0] === "search") return await pageSearch(q);
     if (parts[0] === "alerts") return await pageAlerts(q);
+    if (parts[0] === "searches") return pageSearches();
     return await pageLatest(q);
   } catch (e) {
     showError(e);
@@ -244,7 +245,8 @@ async function pageLatest(q) {
     <div class="latest-head">
       <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
       <div class="head-btns">
-        <a class="btn" href="#/alerts">🔔 ${t("navAlerts")}</a>
+        <a class="btn" href="#/searches">⭐ ${t("mySearches")}</a>
+        <a class="btn ghost" href="#/alerts">🔔 ${t("navAlerts")}</a>
         <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
       </div>
     </div>
@@ -756,6 +758,40 @@ function bindAlertDeletes() {
         bindAlertDeletes();
       }),
   );
+}
+
+// ---------- my searches ----------
+// A saved list of searches (kept on this device). Each opens skelbiu's results,
+// newest first, in the PC parts or consoles section with one tap.
+const SEARCHES_KEY = "mySearches";
+const PARTS_CAT = "https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriu-komponentai/stacionariems-kompiuteriams/";
+const CONSOLE_CAT = "https://www.skelbiu.lt/skelbimai/kompiuterija/kompiuteriai/zaidimu-kompiuteriai/";
+const skelbiuUrl = (base, q) => `${base}?keywords=${encodeURIComponent(q)}&orderBy=0`;
+const getSearches = () => JSON.parse(localStorage.getItem(SEARCHES_KEY) || "[]");
+
+function pageSearches() {
+  const searches = getSearches();
+  app.innerHTML = `
+    <h1>⭐ ${t("mySearches")}</h1>
+    <p class="hint">${t("mySearchesIntro")}</p>
+    ${searches.length
+      ? `<ul class="listings alertlist">${searches
+          .map(
+            (s) => `<li><div class="grow"><strong>${esc(s)}</strong></div>
+            <a class="btn" href="${esc(skelbiuUrl(PARTS_CAT, s))}" target="_blank" rel="noopener">${t("openParts")} ↗</a>
+            <a class="btn ghost" href="${esc(skelbiuUrl(CONSOLE_CAT, s))}" target="_blank" rel="noopener">${t("openConsoles")} ↗</a>
+            <a class="btn ghost" href="#/search?${new URLSearchParams({ q: s })}">${t("comparePrices")}</a></li>`,
+          )
+          .join("")}</ul>`
+      : `<p class="empty">${t("noSearches")}</p>`}
+    <h2>${t("editSearches")}</h2>
+    <textarea id="sl" rows="8" class="searchlist" placeholder="RTX 3070\nRyzen 5 5600\nPS5">${esc(searches.join("\n"))}</textarea>
+    <p><button class="btn" id="ss">${t("saveSearches")}</button></p>`;
+  $("#ss").onclick = () => {
+    const list = $("#sl").value.split("\n").map((s) => s.trim().slice(0, 80)).filter(Boolean).slice(0, 50);
+    localStorage.setItem(SEARCHES_KEY, JSON.stringify(list));
+    pageSearches();
+  };
 }
 
 // ---------- shell ----------
