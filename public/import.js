@@ -361,10 +361,10 @@ const PC_HINT =
 /** Hide listings that are clearly not PC parts or consoles (services, cars, jobs…) and price outliers. */
 // Whole computers and laptops: the site lists parts and consoles only, never complete builds.
 const WHOLE_PC =
-  /\b(zaidimu kompiuter\w*|kompiuteris|kompiuteriai|kompiuteri|stacionarus kompiuter\w*|nesiojam\w*|laptop\w*|notebook\w*|macbook\w*|gaming (pc|computer|laptop|rig|setup)|pc build|full (pc|build|setup)|desktop pc|all in one|sistemin\w* blok\w*|thinkpad|legion|katana|vector \d+|rog strix g\d+|rog zephyrus|tuf gaming [af]\d+|nitro [5v]|predator helios|omen \d+|victus|ideapad|vivobook|zenbook|aspire|pavilion|latitude|inspiron|elitebook|probook|alienware|surface (pro|laptop))\b(?! (dal\w*|komponent\w*|ausint\w*|korpus\w*|maitinim\w*))/;
+  /\b(zaidimu kompiuter(is|iai|i|ius)|kompiuteris|kompiuteriai|kompiuteri|stacionar\w* kompiuter(is|iai|i|ius)|nesiojam\w*|laptop\w*|notebook\w*|macbook\w*|gaming (pc|computer|laptop|rig|setup)|pc build|full (pc|build|setup)|desktop pc|all in one|sistemin\w* blok\w*|thinkpad|legion|katana|vector \d+|rog strix g\d+|rog zephyrus|tuf gaming [af]\d+|nitro [5v]|predator helios|omen \d+|victus|ideapad|vivobook|zenbook|aspire|pavilion|latitude|inspiron|elitebook|probook|alienware|surface (pro|laptop)|loq|thin gf ?63|gf ?63|cyborg \d+|raider ge\w*|stealth \d+|win ?1[01]\w*|windows ?1[01]\w*)\b(?! (dal\w*|komponent\w*|ausint\w*|korpus\w*|maitinim\w*))/;
 // A CPU and a GPU in one title ("Ryzen 7 + RTX 4070") is a build too.
-const HAS_CPU = /\b(ryzen \d|core i[3579]|i[3579][ -]\d{4,5}|xeon)\b/;
-const HAS_GPU = /\b(rtx ?\d{4}|gtx ?\d{3,4}|rx ?\d{3,4}|arc [ab]\d{3})\b/;
+const HAS_CPU = /\b(ryzen ?\d? ?\d{4}\w*|r[3579][ -]\d{4}\w*|core i[3579]|i[3579][ -]\d{4,5}\w*|xeon)\b/;
+const HAS_GPU = /\b(rtx ?\d{4}\w*|gtx ?\d{3,4}\w*|rx ?\d{3,4}\w*|arc [ab]\d{3})\b/;
 const CONSOLE_WORDS = /\b(playstation|ps[2345]|xbox|nintendo|switch|steam deck|konsol\w*)\b/;
 
 /** True for complete PCs and laptops. Consoles and single parts stay. */
