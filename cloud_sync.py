@@ -31,12 +31,12 @@ def parse_proxy(proxy_str: str):
 
 def apply_params(base_url: str, page_num: int = 1) -> str:
     parsed = urlparse(base_url)
-    params = parse_qs(parsed.query)
+    path = parsed.path.rstrip("/")
     if page_num > 1:
-        params["page"] = [str(page_num)]
-    elif "page" in params:
-        del params["page"]
-    return urlunparse(parsed._replace(query=urlencode(params, doseq=True)))
+        path = f"{path}/{page_num}/"
+    else:
+        path = f"{path}/"
+    return urlunparse(parsed._replace(path=path))
 
 def extract_cards(page):
     return page.evaluate(r"""() => {
@@ -53,7 +53,15 @@ def extract_cards(page):
             if (isNaN(price) || price <= 0) return;
             const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 3 && !l.includes("€"));
             const title = (a.innerText.trim().length > 4 ? a.innerText.trim() : lines[0]) || "Listing";
-            results.push({ title: title.replace(/\s+/g, " ").trim(), price, url: href });
+
+            const imgEl = card.querySelector("img");
+            let img = "";
+            if (imgEl) {
+                img = imgEl.getAttribute("data-src") || imgEl.getAttribute("data-original") || imgEl.src || "";
+                if (img.startsWith("//")) img = "https:" + img;
+            }
+
+            results.push({ title: title.replace(/\s+/g, " ").trim(), price, url: href, image: img });
         });
         return results;
     }""")
@@ -95,7 +103,6 @@ def main():
             locale="lt-LT",
             viewport={"width": 1366, "height": 768}
         )
-        # Keep stylesheets so listing cards render properly; block heavy media/images/fonts
         context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
@@ -106,7 +113,6 @@ def main():
                 try:
                     page.goto(target, wait_until="domcontentloaded", timeout=45000)
                     page.wait_for_timeout(3500 if (idx == 1 and page_num == 1) else 2200)
-                    # Dismiss cookie consent if present and scroll down to trigger lazy items
                     page.evaluate("""() => {
                         const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
                         if (btn) btn.click();
@@ -125,7 +131,9 @@ def main():
                                 "title": item["title"],
                                 "price": item["price"],
                                 "city": "LT",
-                                "url": item["url"]
+                                "url": item["url"],
+                                "image": item["image"],
+                                "imageUrl": item["image"]
                             })
                     print(f"   -> Collected {len(all_offers)} unique offers")
                 except Exception as e:
