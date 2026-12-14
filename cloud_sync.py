@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
@@ -9,14 +10,12 @@ from playwright.sync_api import sync_playwright
 
 CATEGORIES_FILE = Path("categories.txt")
 RAW_WORKER_URL = os.environ["WORKER_URL"].strip()
-# Automatically strip accidental Markdown link formatting like [https://...](https://...)
 m = re.search(r"https?://[^\s\)\]]+", RAW_WORKER_URL)
 WORKER_URL = m.group(0) if m else RAW_WORKER_URL
 
 SYNC_SECRET = os.environ["SYNC_SECRET"].strip()
 PROXY_URL = os.environ.get("PROXY_URL", "").strip()
 
-MAX_SUBCATEGORIES_PER_MAIN = 6
 MAX_PAGES_PER_URL = 3
 
 def parse_proxy(proxy_str: str):
@@ -59,26 +58,6 @@ def extract_cards(page):
         return results;
     }""")
 
-def discover_subcategories(page, main_url: str):
-    parsed_main = urlparse(main_url)
-    main_path = parsed_main.path.rstrip("/")
-    if "keywords=" in parsed_main.query or not main_path.startswith("/skelbimai/"):
-        return []
-    return page.evaluate("""(mainPath) => {
-        const found = new Set();
-        document.querySelectorAll("a[href*='/skelbimai/']").forEach(a => {
-            try {
-                const u = new URL(a.href);
-                const p = u.pathname.replace(/\/$/, "");
-                // Ignore numeric pagination paths like /vaizdo-plokstes/2
-                if (p.startsWith(mainPath + "/") && !/\/\d+$/.test(p) && !p.endsWith(".html") && !u.search) {
-                    found.add(u.origin + p + "/");
-                }
-            } catch (e) {}
-        });
-        return Array.from(found);
-    }""", main_path)[:MAX_SUBCATEGORIES_PER_MAIN]
-
 def upload_to_cloudflare(offers):
     if not offers:
         print("No offers collected; skipping upload.")
@@ -89,19 +68,25 @@ def upload_to_cloudflare(offers):
         data=json.dumps(offers, ensure_ascii=False).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {SYNC_SECRET}"
+            "Authorization": f"Bearer {SYNC_SECRET}",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         method="POST"
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        print("Cloudflare response:", resp.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            print("Cloudflare response:", resp.read().decode())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        print(f"Cloudflare HTTP {e.code} error body: {body}")
+        raise
 
 def main():
     main_urls = [
         l.strip() for l in CATEGORIES_FILE.read_text(encoding="utf-8").splitlines()
         if l.strip().startswith("http")
     ]
-    all_offers, seen_urls, visited = [], set(), set()
+    all_offers, seen_urls = [], set()
     proxy_cfg = parse_proxy(PROXY_URL)
 
     with sync_playwright() as p:
@@ -110,34 +95,24 @@ def main():
             locale="lt-LT",
             viewport={"width": 1366, "height": 768}
         )
-        context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "stylesheet", "font", "media"} else route.continue_())
+        # Keep stylesheets so listing cards render properly; block heavy media/images/fonts
+        context.route("**/*", lambda route: route.abort() if route.request.resource_type in {"image", "font", "media"} else route.continue_())
         page = context.new_page()
 
-        queue = list(main_urls)
-        idx = 0
-        while idx < len(queue):
-            base_url = queue[idx]
-            idx += 1
-            if base_url in visited:
-                continue
-            visited.add(base_url)
-
-            if base_url in main_urls and "keywords=" not in base_url:
-                try:
-                    page.goto(base_url, wait_until="domcontentloaded", timeout=45000)
-                    page.wait_for_timeout(3000)
-                    for s in discover_subcategories(page, base_url):
-                        if s not in visited and s not in queue:
-                            queue.append(s)
-                except Exception as e:
-                    print(f"Subcategory discovery skipped: {e}")
-
+        for idx, base_url in enumerate(main_urls, start=1):
             for page_num in range(1, MAX_PAGES_PER_URL + 1):
                 target = apply_params(base_url, page_num=page_num)
-                print(f"[{idx}/{len(queue)}] Page {page_num}: {target}")
+                print(f"[{idx}/{len(main_urls)}] Page {page_num}: {target}")
                 try:
                     page.goto(target, wait_until="domcontentloaded", timeout=45000)
-                    page.wait_for_timeout(4000 if (idx == 1 and page_num == 1) else 2500)
+                    page.wait_for_timeout(3500 if (idx == 1 and page_num == 1) else 2200)
+                    # Dismiss cookie consent if present and scroll down to trigger lazy items
+                    page.evaluate("""() => {
+                        const btn = document.querySelector("#onetrust-accept-btn-handler, button[id*='accept']");
+                        if (btn) btn.click();
+                        window.scrollTo(0, document.body.scrollHeight / 2);
+                    }""")
+                    page.wait_for_timeout(1200)
                     items = extract_cards(page)
                     if not items:
                         break
@@ -156,7 +131,7 @@ def main():
                 except Exception as e:
                     print(f"   -> Page error: {e}")
                     break
-                time.sleep(1.5)
+                time.sleep(1.2)
 
         browser.close()
 
