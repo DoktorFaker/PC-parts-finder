@@ -253,3 +253,14 @@ header .himp.spinning { opacity: .6; }
   opacity: 0; pointer-events: none; transition: .2s; z-index: 50; font-size: .9rem; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 #toast.bad { border-color: var(--bad); }
+#bridgewait { position: fixed; left: 50%; top: 84px; transform: translateX(-50%); display: none; align-items: center; gap: .8rem; width: min(94vw, 560px); box-sizing: border-box;
+  max-width: min(94vw, 560px); background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: .8rem 1rem; z-index: 60;
+  box-shadow: 0 8px 30px rgba(0,0,0,.45); }
+#bridgewait.show { display: flex; }
+#bridgewait .muted { color: var(--muted); font-size: .85rem; }
+.spinner { width: 26px; height: 26px; flex: none; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.bridgebtn[disabled], #hbridge[disabled] { opacity: .5; }
+@media (max-width: 560px) { .bigsearch { flex-wrap: wrap; } .bigsearch .bridgebtn { flex: 1 1 100%; } }
+@media (max-width: 480px) { header { gap: 6px; } header .himp, header .bell { height: 34px; min-width: 34px; width: 34px; padding: 0; } }
+@media (max-width: 400px) { header #uploadjson { display: none; } }

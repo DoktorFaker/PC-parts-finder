@@ -382,8 +382,20 @@ export async function compareImported() {
   return todo.length;
 }
 
-/** Offers from a helper running on this computer (http://localhost:8765/offers.json). */
-export const DESKTOP_URL = "http://localhost:8765/offers.json";
+/** The Desktop Search Bridge running on this computer. */
+export const BRIDGE = "http://localhost:8765";
+export const DESKTOP_URL = `${BRIDGE}/offers.json`;
+
+/**
+ * Ask the bridge to search its categories. No timeout on purpose: a deep search takes 30–90 s.
+ * `signal` lets the person cancel it.
+ */
+export async function bridgeSearch(q, signal, now) {
+  const r = await fetch(`${BRIDGE}/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return parseJson(await r.text(), now);
+}
+
 export async function fetchDesktopOffers(now) {
   const r = await fetch(DESKTOP_URL, { cache: "no-store" });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);

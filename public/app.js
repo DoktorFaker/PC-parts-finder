@@ -1,5 +1,5 @@
 import { STRINGS } from "./i18n.js";
-import { readFile, parseFileText, parseJson, loadImported, saveImported, clearImported, filterImported, compareImported, fetchDesktopOffers, DESKTOP_URL } from "./import.js";
+import { readFile, parseFileText, parseJson, loadImported, saveImported, clearImported, filterImported, compareImported, fetchDesktopOffers, bridgeSearch, BRIDGE, DESKTOP_URL } from "./import.js";
 
 // ---------- state & helpers ----------
 const LANGS = Object.keys(STRINGS);
@@ -247,6 +247,7 @@ async function pageLatest(q) {
     <form class="bigsearch" id="bs" role="search">
       <input id="bq" type="search" enterkeyhint="search" placeholder="${esc(t("searchPlaceholder"))}" aria-label="${esc(t("searchBtn"))}">
       <button class="btn">🔎 ${t("searchBtn")}</button>
+      <button class="btn ghost bridgebtn" type="button" data-bridge="#bq" title="${esc(t("bridgeHint"))}">🗂 ${t("bridgeSearch")}</button>
     </form>
     <div class="latest-head">
       <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
@@ -287,6 +288,7 @@ async function pageLatest(q) {
     ${group ? groupedHtml(items) : `<div class="cards" id="lc">${items.length ? items.map(dealCard).join("") : `<p class="empty">${t("noOffers")}</p>`}</div>`}
     ${!group && serverItems.length === limit ? `<p class="center"><button class="btn ghost" id="more">${t("loadMore")}</button></p>` : ""}
     ${await statusLine()}`;
+  if (text && $("#bq")) $("#bq").value = text;
   $("#bs").onsubmit = (e) => {
     e.preventDefault();
     const v = $("#bq").value.trim();
@@ -408,7 +410,13 @@ async function finishImport(offers) {
     // Offline: they still show, just without the comparison badges until the next import.
   }
   sessionStorage.setItem("importResult", t("importDone", { n: r.added, u: r.updated }));
-  if (["", "latest"].includes(parseHash().parts[0] || "")) await route();
+  const after = JSON.parse(sessionStorage.getItem("afterImport") || "null");
+  sessionStorage.removeItem("afterImport");
+  if (after?.q) {
+    const target = `#/latest?${new URLSearchParams({ q: after.q, days: "0" })}`;
+    if (location.hash === target) await route();
+    else location.hash = target;
+  } else if (["", "latest"].includes(parseHash().parts[0] || "")) await route();
   else go("/latest");
 }
 
@@ -423,6 +431,55 @@ function toast(text, bad = false) {
   el.className = bad ? "show bad" : "show";
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => (el.className = ""), bad ? 9000 : 4000);
+}
+
+// "Search My Categories": any button with data-bridge="<input selector>" sends that input's text to the bridge.
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bridge]");
+  if (!b) return;
+  e.preventDefault();
+  const q = ($(b.dataset.bridge)?.value || $("#hq")?.value || "").trim();
+  if (!q) return toast(t("bridgeNeedQuery"), true);
+  runBridgeSearch(q);
+});
+
+let bridgeJob = null;
+/** Search the bridge, show a waiting panel with a timer, then merge the results and show them on Latest. */
+async function runBridgeSearch(q) {
+  if (bridgeJob) bridgeJob.abort();
+  const ctrl = new AbortController();
+  bridgeJob = ctrl;
+  const started = Date.now();
+  let panel = $("#bridgewait");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "bridgewait";
+    document.body.append(panel);
+  }
+  panel.innerHTML = `<div class="spinner"></div>
+    <div><strong>${esc(t("bridgeWorking", { q }))}</strong><div class="muted"><span id="bwt">0</span> s · ${esc(t("bridgeWait"))}</div></div>
+    <button type="button" class="btn ghost small" id="bwcancel">${t("cancel")}</button>`;
+  panel.className = "show";
+  const timer = setInterval(() => $("#bwt") && ($("#bwt").textContent = Math.round((Date.now() - started) / 1000)), 1000);
+  $("#bwcancel").onclick = () => ctrl.abort();
+  document.querySelectorAll("[data-bridge]").forEach((b) => (b.disabled = true));
+  try {
+    const offers = await bridgeSearch(q, ctrl.signal);
+    if (!offers.length) {
+      toast(t("bridgeNone", { q }), true);
+      return;
+    }
+    // Show what was found: the Latest list, filtered by the same words, any age.
+    sessionStorage.setItem("afterImport", JSON.stringify({ q }));
+    await finishImport(offers);
+  } catch (err) {
+    if (err?.name !== "AbortError") toast(t("bridgeFailed", { url: BRIDGE }), true);
+  } finally {
+    clearInterval(timer);
+    if (bridgeJob === ctrl) bridgeJob = null;
+    panel.className = "";
+    document.querySelectorAll("[data-bridge]").forEach((b) => (b.disabled = false));
+  }
 }
 
 /** Header buttons: pull offers from the helper on this computer, or pick an offers.json by hand. */
@@ -766,7 +823,8 @@ async function pageSearch(q) {
     <h1>${t("searchTitle")}</h1>
     <p class="hint">${t("searchIntro")}</p>
     <form class="search" id="sf"><input id="q" type="search" placeholder="${esc(t("searchPlaceholder"))}" value="${esc(query)}" ${query ? "" : "autofocus"}>
-      <button class="btn">${t("searchBtn")}</button></form>
+      <button class="btn">${t("searchBtn")}</button>
+      <button class="btn ghost bridgebtn" type="button" data-bridge="#q" title="${esc(t("bridgeHint"))}">🗂 ${t("bridgeSearch")}</button></form>
     <div class="chips-row">${["RTX 3060", "RX 6600", "Ryzen 5 5600", "DDR4 16GB", "NVMe 1TB", "B550", "750W", "Korpusas"]
       .map((x) => `<a class="chip-btn" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`)
       .join("")}</div>
