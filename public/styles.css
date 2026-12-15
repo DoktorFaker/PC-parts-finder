@@ -273,3 +273,11 @@ header .himp.spinning { opacity: .6; }
 .imglink .srctag { position: absolute; top: 8px; left: 8px; z-index: 1; }
 .listing .meta .srctag { font-size: 0.8rem; padding: 2px 8px; vertical-align: middle; }
 @media (max-width: 520px) { .imglink .srctag { font-size: 0.78rem; padding: 3px 7px; top: 6px; left: 6px; } }
+.srcline { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 1.05rem; font-weight: 800; color: #fff; }
+.srcline .srcdot { width: 12px; height: 12px; border-radius: 50%; background: #555; flex-shrink: 0; }
+.srcline.skelbiu .srcdot { background: #e8590c; }
+.srcline.vinted-lt .srcdot { background: #007782; }
+.srcline.vinted-pl .srcdot { background: #c92a2a; }
+.srcline.skelbiu { color: #ff922b; }
+.srcline.vinted-lt { color: #3bc9db; }
+.srcline.vinted-pl { color: #ff6b6b; }

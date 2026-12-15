@@ -145,14 +145,28 @@ async function pageDeals(q) {
   $("#sort").onchange = () => update();
 }
 
-/** Where an offer comes from, as a big coloured tag: Skelbiu LT, Vinted LT, Vinted PL… */
-function sourceTag(d) {
+/** Where an offer comes from: portal, country and tag colour. */
+function sourceInfo(d) {
   const where = `${d.source || ""} ${d.url || ""}`.toLowerCase();
-  const [cls, name] = where.includes("skelbiu") ? ["skelbiu", "Skelbiu LT"]
-    : where.includes("vinted.pl") ? ["vinted-pl", "Vinted PL"]
-    : where.includes("vinted") ? ["vinted-lt", "Vinted LT"]
-    : ["other", SOURCE_NAMES[d.source] || d.source || ""];
-  return name ? `<span class="srctag ${cls}">${esc(name)}</span>` : "";
+  if (where.includes("skelbiu")) return { cls: "skelbiu", tag: "Skelbiu LT", portal: "Skelbiu.lt", cc: "lt" };
+  if (where.includes("vinted.pl")) return { cls: "vinted-pl", tag: "Vinted PL", portal: "Vinted.pl", cc: "pl" };
+  if (where.includes("vinted")) return { cls: "vinted-lt", tag: "Vinted LT", portal: "Vinted.lt", cc: "lt" };
+  const name = SOURCE_NAMES[d.source] || d.source || "";
+  return { cls: "other", tag: name, portal: name, cc: where.includes(".lt") ? "lt" : "" };
+}
+
+/** Big coloured tag on the picture: Skelbiu LT, Vinted LT, Vinted PL… */
+function sourceTag(d) {
+  const s = sourceInfo(d);
+  return s.tag ? `<span class="srctag ${s.cls}">${esc(s.tag)}</span>` : "";
+}
+
+/** Big line under the offer: "Skelbiu.lt · 🇱🇹 Lithuania". */
+function sourceLine(d) {
+  const s = sourceInfo(d);
+  if (!s.portal) return "";
+  const country = s.cc ? ` · ${s.cc === "pl" ? "🇵🇱" : "🇱🇹"} ${esc(t("country_" + s.cc))}` : "";
+  return `<div class="srcline ${s.cls}"><span class="srcdot"></span>${esc(s.portal)}${country}</div>`;
 }
 
 function dealCard(d) {
@@ -170,6 +184,7 @@ function dealCard(d) {
       <div class="price">${d.pricePln ? "≈ " : ""}${eur(d.price)}${d.pricePln ? ` <small class="muted">(${esc(String(d.pricePln))} zł)</small>` : ""}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
+      ${sourceLine(d)}
       <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""}${d.cloud ? ` · <span class="badge imp">☁ ${t("syncedBadge")}</span>` : d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
       <div class="actions">${
         inTool
