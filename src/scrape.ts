@@ -324,7 +324,7 @@ export function classifyConsoleListing(raw: RawListing): Classified {
  * Once: sort listings already saved as consoles again, so games and accessories
  * move to their own category (bump RECLASS to run it again after a rule change).
  */
-const RECLASS = "console-v3";
+const RECLASS = "console-v4";
 export async function reclassifyConsoles(db: D1Database) {
   if ((await getMeta(db, "reclass")) === RECLASS) return 0;
   const { results } = await db

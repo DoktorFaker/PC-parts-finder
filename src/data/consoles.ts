@@ -35,7 +35,7 @@ const ACCESSORY = /\b(pultel\w*|pultas|pult\w*|controller\w*|dualsense|dualshock
 /** Words that say the console itself is (also) for sale. */
 const WHOLE_CONSOLE = /\b(konsol\w*|console|slim|fat|digital|disc|edition|komplekt\w*|\d+ ?(gb|tb))\b/;
 const SHOP = /\b(parduotuv\w*|e ?shop|garantij\w* \d+ ?men|supirk\w*|supirkimas|remont\w*|taisym\w*|atrisim\w*|rakinim\w*|chip\w*|cipav\w*)\b/;
-const SWAP_EXTRA = /\b(keisciau|keisiu|mainyciau|mainais)\b/;
+const SWAP_EXTRA = /\b(pirksiu|perku|kupie|keisciau|keisiu|mainyciau|mainais)\b/;
 
 export interface ConsoleClass {
   partId: string | null;
@@ -47,10 +47,10 @@ export interface ConsoleClass {
 
 /** Game titles and "for PS5"-style wording: the ad sells a game, not a console. */
 export const GAME =
-  /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|zaidimu diskas|diskas|diskai|fifa|fc ?2\d|ea sports|2k ?\d*|nba ?2k ?\d*|nba|nhl|ufc|f1 ?2\d|pes ?20\d\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|ghost of tsushima|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|batman|star wars|witcher|ragnarok|returnal|ratchet|sackboy|astro bot|it takes two|overcooked|rayman|kingdom hearts|final fantasy|dark souls|bloodborne|sekiro|doom|fallout|skyrim|dying light|watch dogs|hitman|tomb raider|metro|borderlands|destiny|the crew|wrc|dirt|crash|spyro)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
+  /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|zaidimu diskas|diskas|diskai|cd|cds|fifa|fc ?2\d|ea sports|2k ?\d*|nba ?2k ?\d*|nba|nhl|ufc|f1 ?2\d|pes ?20\d\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|ghost of tsushima|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|batman|star wars|witcher|ragnarok|returnal|ratchet|sackboy|astro bot|it takes two|overcooked|rayman|kingdom hearts|final fantasy|dark souls|bloodborne|sekiro|doom|fallout|skyrim|dying light|watch dogs|hitman|tomb raider|metro|borderlands|destiny|the crew|wrc|dirt|crash|spyro)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
 /** A controller, headset, cable…: not a console and not a game. */
 const ACCESSORY_ONLY =
-  /\b(ohjain|ovladac\w*|zasilacz\w*|instrukcj\w*|manual|dongle|odbiornik\w*|kierownic\w*|hotas|pedal\w*|stick|gamepad\w*|pady|pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|camera|stoval\w*|kroviklis|ikroviklis|ladowark\w*|charging|krovimo|laidas|kabel\w*|deklas|deklai|etui|skin\w*|lipduk\w*|ventiliator\w*)\b/;
+  /\b(ohjain|joy ?cons?|move|lazd\w*|stovas|stov\w*|cover\w*|plates|panel\w*|faceplate\w*|ovladac\w*|zasilacz\w*|instrukcj\w*|manual|dongle|odbiornik\w*|kierownic\w*|hotas|pedal\w*|stick|gamepad\w*|pady|pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|camera|stoval\w*|kroviklis|ikroviklis|ladowark\w*|charging|krovimo|laidas|kabel\w*|deklas|deklai|etui|skin\w*|lipduk\w*|ventiliator\w*)\b/;
 
 /** Sort a consoles-section listing: which console, accessory or not, and what to hide. */
 export function classifyConsole(title: string): ConsoleClass {

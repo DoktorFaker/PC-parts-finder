@@ -97,8 +97,8 @@ const CONSOLE = /\b(playstation|ps ?[2345]|xbox|nintendo|switch (oled|lite|2)|st
 const VALID_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "game", "other"];
 // A game or a controller for a console, not the console itself (kept in step with src/data/consoles.ts).
 const WHOLE_CONSOLE = /\b(konsol\w*|console|\d+ ?(gb|tb))\b/;
-const GAME = /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|diskas|diskai|fifa|fc ?2\d|ea sports|2k ?\d*|nba ?2k ?\d*|nba|nhl|ufc|f1 ?2\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|witcher|ragnarok|ratchet|astro bot|it takes two|final fantasy|dark souls|doom|fallout|skyrim|hitman|tomb raider|borderlands|destiny)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
-const CONSOLE_ACC = /\b(ohjain|zasilacz\w*|instrukcj\w*|manual|dongle|odbiornik\w*|kierownic\w*|hotas|pedal\w*|gamepad\w*|pady|pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|kroviklis|ikroviklis|ladowark\w*|laidas|kabel\w*|deklas|etui|skin\w*|lipduk\w*)\b/;
+const GAME = /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|diskas|diskai|cd|cds|fifa|fc ?2\d|ea sports|2k ?\d*|nba ?2k ?\d*|nba|nhl|ufc|f1 ?2\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|witcher|ragnarok|ratchet|astro bot|it takes two|final fantasy|dark souls|doom|fallout|skyrim|hitman|tomb raider|borderlands|destiny)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
+const CONSOLE_ACC = /\b(ohjain|joy ?cons?|move|lazd\w*|stov\w*|cover\w*|plates|panel\w*|faceplate\w*|zasilacz\w*|instrukcj\w*|manual|dongle|odbiornik\w*|kierownic\w*|hotas|pedal\w*|gamepad\w*|pady|pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|kroviklis|ikroviklis|ladowark\w*|laidas|kabel\w*|deklas|etui|skin\w*|lipduk\w*)\b/;
 
 export function guessType(title, consolePage = false) {
   const t = fold(title)
@@ -510,7 +510,7 @@ async function compareOffers(list) {
 const CLOUD_KEY = "cloudOffers";
 const CLOUD_AT = "cloudOffersAt";
 // Bump when the parsing of synced offers changes, so the stored copy is read again.
-const CLOUD_PARSE = "5";
+const CLOUD_PARSE = "6";
 
 export function loadCloud() {
   try {
