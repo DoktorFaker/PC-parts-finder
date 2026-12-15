@@ -145,6 +145,16 @@ async function pageDeals(q) {
   $("#sort").onchange = () => update();
 }
 
+/** Where an offer comes from, as a big coloured tag: Skelbiu LT, Vinted LT, Vinted PL… */
+function sourceTag(d) {
+  const where = `${d.source || ""} ${d.url || ""}`.toLowerCase();
+  const [cls, name] = where.includes("skelbiu") ? ["skelbiu", "Skelbiu LT"]
+    : where.includes("vinted.pl") ? ["vinted-pl", "Vinted PL"]
+    : where.includes("vinted") ? ["vinted-lt", "Vinted LT"]
+    : ["other", SOURCE_NAMES[d.source] || d.source || ""];
+  return name ? `<span class="srctag ${cls}">${esc(name)}</span>` : "";
+}
+
 function dealCard(d) {
   const label = d.partName || t("type_" + (d.category || "other"));
   const link = !d.partId ? null : d.category === "console" ? `#/latest?type=console&model=${esc(d.partId)}` : `#/part/${esc(d.partId)}`;
@@ -152,7 +162,7 @@ function dealCard(d) {
   const href = esc(offerHref(d));
   const ext = inTool ? "" : ` target="_blank" rel="noopener"`;
   return `<article class="card deal">
-    <a href="${href}"${ext} class="imglink">${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}</a>
+    <a href="${href}"${ext} class="imglink">${sourceTag(d)}${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}</a>
     <div class="body">
       ${link ? `<a class="part" href="${link}">${esc(label)}</a>` : `<span class="part muted">${esc(label)}</span>`}
       <h3><a href="${href}"${ext}>${esc(d.title)}</a></h3>
@@ -160,7 +170,7 @@ function dealCard(d) {
       <div class="price">${d.pricePln ? "≈ " : ""}${eur(d.price)}${d.pricePln ? ` <small class="muted">(${esc(String(d.pricePln))} zł)</small>` : ""}</div>
       <div class="badges">${badge(d.vsNewPct, t("vsNew"))}${badge(d.vsMedianPct, t("vsTypical"))}
         ${d.value ? `<span class="badge value" title="${esc(t("valueHelp"))}">${t("value")} ${d.value}</span>` : ""}</div>
-      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""} · ${SOURCE_NAMES[d.source] || d.source}${d.cloud ? ` · <span class="badge imp">☁ ${t("syncedBadge")}</span>` : d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
+      <div class="meta">${esc(d.city || "")}${d.posted ? ` · ${esc(d.posted)}` : ""}${d.cloud ? ` · <span class="badge imp">☁ ${t("syncedBadge")}</span>` : d.imported ? ` · <span class="badge imp">📂 ${t("importedBadge")}</span>` : ""}</div>
       <div class="actions">${
         inTool
           ? `<a class="btn" href="${href}">${t("view")}</a><a class="btn ghost" href="${esc(d.url)}" target="_blank" rel="noopener">skelbiu ↗</a>`
@@ -618,7 +628,7 @@ function listingRow(l, partPrice) {
   return `<li class="listing ${l.flags.length ? "flagged" : ""}">
     ${l.image ? `<img src="${esc(l.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="noimg"></div>`}
     <div><a href="${esc(offerHref(l))}"${l.source === "skelbiu" ? "" : ` target="_blank" rel="noopener"`}>${esc(l.title)}</a>
-      <div class="meta">${SOURCE_NAMES[l.source] || l.source}${l.city ? ` · ${esc(l.city)}` : ""}${l.posted ? ` · ${esc(l.posted)}` : ""}
+      <div class="meta">${sourceTag(l)}${l.city ? ` · ${esc(l.city)}` : ""}${l.posted ? ` · ${esc(l.posted)}` : ""}
       ${l.inStock === false ? ` · <span class="bad">${t("outOfStock")}</span>` : ""} ${flags}</div></div>
     <div class="price">${eur(l.price)}${partPrice && !l.flags.length ? `<br>${badge(Math.round((1 - l.price / partPrice) * 100), t("vsNew"))}` : ""}</div>
   </li>`;
