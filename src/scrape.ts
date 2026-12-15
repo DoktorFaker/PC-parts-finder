@@ -314,7 +314,9 @@ export function classifyConsoleListing(raw: RawListing): Classified {
   const flags = [...new Set([...commonFlags(raw.title).filter((f) => f === "wanted"), ...c.flags, ...(broken ? ["junk"] : [])])];
   if (raw.price === null) flags.push("no-price");
   // Only real consoles go under "console"; games, controllers and other extras get their own category.
-  if (c.accessory) return { ...raw, category: "game", partId: null, flags: flags.filter((f) => f !== "junk") };
+  // A modern console for under €30 is a game, a pad or a manual, not the console.
+  const cheap = raw.price !== null && raw.price < 30 && c.partId !== "retro";
+  if (c.accessory || cheap) return { ...raw, category: "game", partId: null, flags: flags.filter((f) => f !== "junk") };
   return { ...raw, category: "console", partId: c.partId, flags };
 }
 
@@ -322,11 +324,11 @@ export function classifyConsoleListing(raw: RawListing): Classified {
  * Once: sort listings already saved as consoles again, so games and accessories
  * move to their own category (bump RECLASS to run it again after a rule change).
  */
-const RECLASS = "console-v2";
+const RECLASS = "console-v3";
 export async function reclassifyConsoles(db: D1Database) {
   if ((await getMeta(db, "reclass")) === RECLASS) return 0;
   const { results } = await db
-    .prepare(`SELECT id, source, title, price, url FROM listings WHERE category = 'console'`)
+    .prepare(`SELECT id, source, title, price, url FROM listings WHERE category IN ('console', 'game')`)
     .all<{ id: string; source: string; title: string; price: number | null; url: string }>();
   const stmts = results.map((r) => {
     const c = classifyConsoleListing({ source: r.source as RawListing["source"], sourceId: "", kind: "used", title: r.title, price: r.price, url: r.url });

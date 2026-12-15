@@ -96,9 +96,9 @@ const RULES = [
 const CONSOLE = /\b(playstation|ps ?[2345]|xbox|nintendo|switch (oled|lite|2)|steam deck|game ?boy|sega|psp|ps vita)\b/;
 const VALID_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "game", "other"];
 // A game or a controller for a console, not the console itself (kept in step with src/data/consoles.ts).
-const WHOLE_CONSOLE = /\b(konsol\w*|console|konsola|slim|fat|digital|disc|edition|komplekt\w*|\d+ ?(gb|tb))\b/;
-const GAME = /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|diskas|diskai|fifa|fc ?2\d|ea sports|2k ?\d*|nba|nhl|ufc|f1 ?2\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|witcher|ragnarok|ratchet|astro bot|it takes two|final fantasy|dark souls|doom|fallout|skyrim|hitman|tomb raider|borderlands|destiny)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
-const CONSOLE_ACC = /\b(pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|kroviklis|ikroviklis|ladowark\w*|laidas|kabel\w*|deklas|etui|skin\w*|lipduk\w*)\b/;
+const WHOLE_CONSOLE = /\b(konsol\w*|console|\d+ ?(gb|tb))\b/;
+const GAME = /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|diskas|diskai|fifa|fc ?2\d|ea sports|2k ?\d*|nba ?2k ?\d*|nba|nhl|ufc|f1 ?2\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|witcher|ragnarok|ratchet|astro bot|it takes two|final fantasy|dark souls|doom|fallout|skyrim|hitman|tomb raider|borderlands|destiny)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
+const CONSOLE_ACC = /\b(ohjain|zasilacz\w*|instrukcj\w*|manual|dongle|odbiornik\w*|kierownic\w*|hotas|pedal\w*|gamepad\w*|pady|pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|kroviklis|ikroviklis|ladowark\w*|laidas|kabel\w*|deklas|etui|skin\w*|lipduk\w*)\b/;
 
 export function guessType(title, consolePage = false) {
   const t = fold(title)
@@ -111,7 +111,7 @@ export function guessType(title, consolePage = false) {
   if (consolePage || CONSOLE.test(t)) {
     if (WHOLE_CONSOLE.test(t)) return "console";
     // "PS5 + FIFA 24" / "PS5 su pulteliu" is a console with extras; "FIFA 24 PS5" is a game.
-    const withAt = t.search(/\b(su|ir|with|z|\+)\b/);
+    const withAt = t.search(/\b(su|ir|with|and|plus|z|i)\b/);
     const extraAt = Math.min(...[t.search(GAME), t.search(CONSOLE_ACC)].map((i) => (i < 0 ? Infinity : i)));
     const consoleAt = t.search(CONSOLE);
     if (extraAt === Infinity) return "console";
@@ -139,7 +139,9 @@ function makeOffer({ title, price, city = "", url = "", postedText = "", type = 
   const postedAt = parsePosted(postedText, now);
   const skelbiuId = url.match(/skelbiu\.lt\/.*?-(\d{5,})\.html/)?.[1];
   // A "console" label from a source still gets checked: games and controllers go under "game".
-  const category = type === "console" ? guessType(title, true) : VALID_TYPES.includes(type) ? type : guessType(title, consolePage);
+  let category = type === "console" ? guessType(title, true) : VALID_TYPES.includes(type) ? type : guessType(title, consolePage);
+  // A console for under €30 is a game, a pad or a manual (old handhelds aside).
+  if (category === "console" && Number(price) > 0 && Number(price) < 30 && !/\b(game ?boy|psp|ds|2ds|3ds|ps ?[12]|sega|wii)\b/i.test(fold(title))) category = "game";
   return {
     id: `imp-${skelbiuId || (srcId ? clean(srcId).replace(/^skelbiu:/, "").slice(0, 80) : hash(`${url}|${title}|${price}`))}`,
     imported: true,
@@ -508,7 +510,7 @@ async function compareOffers(list) {
 const CLOUD_KEY = "cloudOffers";
 const CLOUD_AT = "cloudOffersAt";
 // Bump when the parsing of synced offers changes, so the stored copy is read again.
-const CLOUD_PARSE = "4";
+const CLOUD_PARSE = "5";
 
 export function loadCloud() {
   try {
