@@ -313,7 +313,28 @@ export function classifyConsoleListing(raw: RawListing): Classified {
   const broken = /\b(sugedus\w*|neveikian\w*|broken|for parts|dalims|daliai)\b/.test(normalize(raw.title));
   const flags = [...new Set([...commonFlags(raw.title).filter((f) => f === "wanted"), ...c.flags, ...(broken ? ["junk"] : [])])];
   if (raw.price === null) flags.push("no-price");
+  // Only real consoles go under "console"; games, controllers and other extras get their own category.
+  if (c.accessory) return { ...raw, category: "game", partId: null, flags: flags.filter((f) => f !== "junk") };
   return { ...raw, category: "console", partId: c.partId, flags };
+}
+
+/**
+ * Once: sort listings already saved as consoles again, so games and accessories
+ * move to their own category (bump RECLASS to run it again after a rule change).
+ */
+const RECLASS = "console-v2";
+export async function reclassifyConsoles(db: D1Database) {
+  if ((await getMeta(db, "reclass")) === RECLASS) return 0;
+  const { results } = await db
+    .prepare(`SELECT id, source, title, price, url FROM listings WHERE category = 'console'`)
+    .all<{ id: string; source: string; title: string; price: number | null; url: string }>();
+  const stmts = results.map((r) => {
+    const c = classifyConsoleListing({ source: r.source as RawListing["source"], sourceId: "", kind: "used", title: r.title, price: r.price, url: r.url });
+    return db.prepare(`UPDATE listings SET category = ?2, part_id = ?3, flags = ?4 WHERE id = ?1`).bind(r.id, c.category, c.partId, c.flags.join(","));
+  });
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  await setMeta(db, "reclass", RECLASS);
+  return stmts.length;
 }
 
 const CONSOLE_DEEP_START = 2;
@@ -379,6 +400,7 @@ export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
 
 export async function runConsoles(env: Env) {
   await ensureSchema(env.DB);
+  await reclassifyConsoles(env.DB);
   if (env.SCRAPE_FROM_WORKER === "0") return { at: Math.floor(Date.now() / 1000), error: "skipped: offers come from the GitHub job" };
   const now = Math.floor(Date.now() / 1000);
   let result: { at: number; saved?: number; nextPage?: number; error?: string };

@@ -40,8 +40,17 @@ const SWAP_EXTRA = /\b(keisciau|keisiu|mainyciau|mainais)\b/;
 export interface ConsoleClass {
   partId: string | null;
   accessory: boolean;
+  /** A game (disc or code) rather than a console. */
+  game: boolean;
   flags: string[];
 }
+
+/** Game titles and "for PS5"-style wording: the ad sells a game, not a console. */
+export const GAME =
+  /\b(zaidim(as|ai|u)|game|games|gra|gry|gier|zaidimu diskas|diskas|diskai|fifa|fc ?2\d|ea sports|2k ?\d*|nba|nhl|ufc|f1 ?2\d|pes ?20\d\d|call of duty|cod|gta|grand theft auto|god of war|spider ?man|horizon|gran turismo|forza|halo|minecraft|mario|zelda|pokemon|uncharted|last of us|red dead|assassin\w*|far cry|battlefield|need for speed|nfs|mortal kombat|tekken|elden ring|ghost of tsushima|hogwarts|crash bandicoot|lego|sims|just dance|cyberpunk|resident evil|diablo|sonic|kirby|batman|star wars|witcher|ragnarok|returnal|ratchet|sackboy|astro bot|it takes two|overcooked|rayman|kingdom hearts|final fantasy|dark souls|bloodborne|sekiro|doom|fallout|skyrim|dying light|watch dogs|hitman|tomb raider|metro|borderlands|destiny|the crew|wrc|dirt|crash|spyro)\b|\b(na|dla|for|do|skirt\w*) (ps ?[345]|playstation ?[345]|xbox|switch|nintendo)\b/;
+/** A controller, headset, cable…: not a console and not a game. */
+const ACCESSORY_ONLY =
+  /\b(pultel\w*|pultas|controller\w*|kontroler\w*|pad|dualsense|dualshock|joystick\w*|valdikl\w*|vairas|ausines|headset|sluchawk\w*|vr|kamera|camera|stoval\w*|kroviklis|ikroviklis|ladowark\w*|charging|krovimo|laidas|kabel\w*|deklas|deklai|etui|skin\w*|lipduk\w*|ventiliator\w*)\b/;
 
 /** Sort a consoles-section listing: which console, accessory or not, and what to hide. */
 export function classifyConsole(title: string): ConsoleClass {
@@ -55,7 +64,13 @@ export function classifyConsole(title: string): ConsoleClass {
   const flags: string[] = [];
   if (SHOP.test(t)) flags.push("shop");
   if (SWAP_EXTRA.test(t)) flags.push("wanted");
-  return { partId: accessory ? "accessory" : hit ? hit[0].id : null, accessory, flags };
+  // A console ad names the console first or says "konsolė / slim / 825GB…"; "FIFA 24 PS5" or "2k2020 na ps4" is a game.
+  const consoleWords = WHOLE_CONSOLE.test(t) || /\b(konsol\w*|console|konsola)\b/.test(t);
+  // "PS5 + FIFA 24" / "PS5 su žaidimais" is a console with games thrown in.
+  const gameAt = t2.search(GAME);
+  const game = !consoleWords && gameAt >= 0 && !(hit && withAt >= 0 && withAt < gameAt);
+  const acc = accessory || (!consoleWords && !hit && ACCESSORY_ONLY.test(t));
+  return { partId: acc || game ? "accessory" : hit ? hit[0].id : null, accessory: acc || game, game, flags };
 }
 
 export const ACCESSORY_MODEL: ConsoleModel = { id: "accessory", name: "Controllers, games & accessories", brand: "other" };

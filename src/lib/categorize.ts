@@ -3,7 +3,7 @@
 // "desktop PC components" category without a search phrase.
 import { normalize } from "./match";
 
-export type PartType = "gpu" | "cpu" | "ram" | "ssd" | "hdd" | "psu" | "motherboard" | "case" | "cooling" | "console" | "other";
+export type PartType = "gpu" | "cpu" | "ram" | "ssd" | "hdd" | "psu" | "motherboard" | "case" | "cooling" | "console" | "game" | "other";
 
 export const PART_TYPES: PartType[] = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "other"];
 

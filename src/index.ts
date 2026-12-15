@@ -2,7 +2,7 @@ import { GPUS, GPU_BY_ID, type Gpu } from "./data/gpus";
 import { CPUS, CPU_BY_ID, type Cpu } from "./data/cpus";
 import { GAMES } from "./data/games";
 import { SPEC_PARTS, type SpecPart } from "./data/storage";
-import { CONSOLE_MODELS, ACCESSORY_MODEL } from "./data/consoles";
+import { CONSOLE_MODELS } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
@@ -553,7 +553,7 @@ export default {
             cpus: CPUS.map(({ id, name, brand, score, socket }) => ({ id, name, brand, score, socket })),
             specs: SPEC_PARTS.map(({ id, name, category, type, gb }) => ({ id, name, category, type, gb })),
             games: GAMES.map(({ id, name, genre }) => ({ id, name, genre })),
-            consoles: [...CONSOLE_MODELS, ACCESSORY_MODEL].map(({ id, name, brand }) => ({ id, name, brand })),
+            consoles: CONSOLE_MODELS.map(({ id, name, brand }) => ({ id, name, brand })),
           },
           { maxAge: 3600 },
         );

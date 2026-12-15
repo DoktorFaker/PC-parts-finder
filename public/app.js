@@ -36,7 +36,7 @@ let catalog = null;
 const getCatalog = async () => (catalog ??= await api("/api/catalog"));
 
 const TRACKED = ["gpu", "cpu", "ram", "ssd", "hdd"];
-const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "other"];
+const ALL_TYPES = ["gpu", "cpu", "ram", "ssd", "hdd", "psu", "motherboard", "case", "cooling", "console", "game", "other"];
 /** "Posted within" choices for the Latest feed, in days; "0" = any age. */
 const AGE_CHOICES = ["1", "3", "7", "30", "0"];
 const DEFAULT_DAYS = "7";
