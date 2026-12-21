@@ -26,8 +26,10 @@ id = "675e0147244d4df9b83a555ca0324678"  # Piotr's namespace "OFFERS_KV"
 # (1 newest + 3 deep-crawl skelbiu pages + 7 parts x 2 price sites = 18). Kept low on purpose:
 # skelbiu started answering HTTP 403 when we read ~140 pages an hour. After a 403 a site is paused for 1 hour.
 [triggers]
-# The second cron reads the skelbiu consoles section and checks email alerts (5 min after each scrape); keep it equal to ALERT_CRON in src/index.ts.
-crons = ["*/15 * * * *", "5,20,35,50 * * * *"]
+# No timers: offers refresh only when someone opens the site or presses "Refresh now"
+# (POST /api/refresh). Piotr's choice, 2026-12-21. To bring timers back, list them here
+# again, e.g. ["*/15 * * * *", "5,20,35,50 * * * *"] (the second must equal ALERT_CRON in src/index.ts).
+crons = []
 
 [vars]
 # skelbiu.lt, kaina24.lt and kainos.lt answer HTTP 403 to Cloudflare Workers, so offers are read

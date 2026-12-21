@@ -6,7 +6,7 @@ import { CONSOLE_MODELS } from "./data/consoles";
 import { fpsTable, recommendedResolution, type Preset } from "./lib/fps";
 import { buildReport } from "./lib/advisor";
 import { isWholeSystem, normalize } from "./lib/match";
-import { blockedUntil, classify, classifyAny, classifyConsoleListing, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, runVinted, type Env } from "./scrape";
+import { blockedUntil, classify, classifyAny, classifyConsoleListing, consoleById, crawlConsoles, noteBlock, runConsoles, crawlLatest, ensureSchema, getMeta, setMeta, median, partById, runBatch, runVinted, VINTED_MIN_GAP, type Env } from "./scrape";
 import { searchSkelbiuDeep } from "./scrapers/skelbiu";
 import { fetchSkelbiuItem, skelbiuItemUrl } from "./scrapers/skelbiuItem";
 import { searchKaina24 } from "./scrapers/kaina24";
@@ -370,9 +370,31 @@ async function handleRefresh(env: Env) {
     const last = parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10);
     return json({ refreshedAt: last, saved: 0, skipped: true }, { maxAge: 0 });
   }
-  // Offers come from the GitHub job: Refresh just reloads what it last sent.
-  if (env.SCRAPE_FROM_WORKER === "0")
-    return json({ refreshedAt: parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10), saved: 0, skipped: true }, { maxAge: 0 });
+  // No timers run (Piotr's choice): opening the site or pressing "Refresh now" is what reads
+  // Vinted (at most every 30 min) and re-sorts saved offers. skelbiu answers 403 to the site,
+  // so skelbiu offers come from Piotr's own sync and are reloaded by the page itself.
+  if (env.SCRAPE_FROM_WORKER === "0") {
+    await setMeta(env.DB, "refresh_attempt", String(now));
+    const errors: string[] = [];
+    let saved = 0;
+    let vinted: Awaited<ReturnType<typeof runVinted>> = null;
+    try {
+      vinted = await runVinted(env, now, true);
+      saved += vinted?.saved ?? 0;
+      errors.push(...(vinted?.errors ?? []));
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+    try {
+      await runConsoles(env);
+      await checkAlerts(env, now);
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+    await setMeta(env.DB, "last_refresh", String(now));
+    const lastVinted = parseInt((await getMeta(env.DB, "vinted_last")) ?? "0", 10) || 0;
+    return json({ refreshedAt: now, saved, vintedRead: !!vinted, nextVintedAt: lastVinted + VINTED_MIN_GAP, skipped: false, errors }, { maxAge: 0 });
+  }
   const pause = await blockedUntil(env.DB, "skelbiu");
   if (now < pause) return json({ refreshedAt: parseInt((await getMeta(env.DB, "last_refresh")) ?? "0", 10), saved: 0, skipped: true, pausedUntil: pause }, { maxAge: 0 });
   await setMeta(env.DB, "refresh_attempt", String(now));

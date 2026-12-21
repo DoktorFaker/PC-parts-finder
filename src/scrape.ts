@@ -365,7 +365,10 @@ export async function crawlConsoles(db: D1Database, deepPages: number, now: numb
  * Vinted LT/PL, twice a day (04:00 and 16:00 UTC, i.e. 06:00 and 18:00 in Vilnius in winter),
  * plus once right after this is first deployed so the result shows in /api/status.
  */
-export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
+/** Vinted is read at most this often, however many times the site is opened. */
+export const VINTED_MIN_GAP = 30 * 60;
+
+export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000), onDemand = false) {
   await ensureSchema(env.DB);
   const d = new Date(now * 1000);
   const last = parseInt((await getMeta(env.DB, "vinted_last")) ?? "0", 10) || 0;
@@ -373,7 +376,9 @@ export async function runVinted(env: Env, now = Math.floor(Date.now() / 1000)) {
   const prev = JSON.parse((await getMeta(env.DB, "vinted_run")) ?? "null") as { found?: number } | null;
   const retries = parseInt((await getMeta(env.DB, "vinted_retries")) ?? "0", 10) || 0;
   const retry = prev?.found === 0 && retries < 3 && now - last >= 600;
-  const due = ([4, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 15 && now - last >= 3600) || last === 0 || retry;
+  const due = onDemand
+    ? now - last >= VINTED_MIN_GAP
+    : ([4, 16].includes(d.getUTCHours()) && d.getUTCMinutes() < 15 && now - last >= 3600) || last === 0 || retry;
   if (!due) return null;
   if (retry) await setMeta(env.DB, "vinted_retries", String(retries + 1));
   await setMeta(env.DB, "vinted_last", String(now));

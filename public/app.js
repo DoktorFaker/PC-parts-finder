@@ -197,10 +197,11 @@ function dealCard(d) {
 async function statusLine() {
   try {
     const s = await api("/api/status");
-    if (!s.lastRun) return "";
-    const mins = Math.round((Date.now() / 1000 - s.lastRun.at) / 60);
+    const at = Math.max(s.lastRefresh || 0, s.lastRun?.at || 0);
+    if (!at) return "";
+    const mins = Math.max(0, Math.round((Date.now() / 1000 - at) / 60));
     const ago = mins < 60 ? `${mins} min` : `${Math.round(mins / 60)} h`;
-    return `<p class="status">${t("lastUpdate")}: ${t("agoFmt", { n: ago })}</p>`;
+    return `<p class="status">${t("lastRefresh")}: ${mins < 1 ? t("justNow") : t("agoFmt", { n: ago })} · ${t("manualOnly")}</p>`;
   } catch {
     return "";
   }
@@ -284,12 +285,13 @@ async function pageLatest(q) {
       <button class="btn ghost bridgebtn" type="button" data-bridge="#bq" title="${esc(t("bridgeHint"))}">🗂 ${t("bridgeSearch")}</button>
     </form>
     <div class="latest-head">
-      <div><h1>${t("latestTitle")}</h1><p class="hint" id="upd">${t("latestIntro")}</p></div>
+      <div><h1>${t("latestTitle")}</h1><p class="hint">${t("latestIntro")}</p>
+        <p class="refreshnote">🔄 ${t("manualRefreshNote")} <strong id="upd"></strong></p></div>
       <div class="head-btns">
         <a class="btn" href="#/searches">⭐ ${t("mySearches")}</a>
         <button class="btn ghost" id="importbtn" type="button" title="${esc(t("importHint"))}">📂 ${t("importFile")}</button>
         <a class="btn ghost" href="#/alerts">🔔 ${t("navAlerts")}</a>
-        <button class="btn ghost" id="refresh" type="button">⟳ ${t("refresh")}</button>
+        <button class="btn" id="refresh" type="button">⟳ ${t("refreshNow")}</button>
       </div>
     </div>
     <input id="importfile" type="file" accept=".txt,.html,.htm,.json,text/plain,text/html,application/json" multiple hidden>
@@ -574,7 +576,7 @@ async function showUpdated() {
     const at = Math.max(r.lastRefresh || 0, r.lastRun?.at || 0);
     if (!at || !$("#upd")) return;
     const mins = Math.max(0, Math.round((Date.now() / 1000 - at) / 60));
-    $("#upd").textContent = `${t("lastUpdate")}: ${mins < 1 ? t("justNow") : mins < 60 ? t("agoFmt", { n: `${mins} min` }) : t("agoFmt", { n: `${Math.round(mins / 60)} h` })}`;
+    $("#upd").textContent = `${t("lastRefresh")}: ${mins < 1 ? t("justNow") : mins < 60 ? t("agoFmt", { n: `${mins} min` }) : t("agoFmt", { n: `${Math.round(mins / 60)} h` })}`;
   } catch {}
 }
 
@@ -586,7 +588,11 @@ async function refreshLatest(manual) {
     btn.disabled = true;
     btn.classList.add("spinning");
   }
+  if (btn) btn.textContent = `⏳ ${t("refreshing")}`;
+  if ($("#upd")) $("#upd").textContent = `⏳ ${t("refreshing")}`;
   try {
+    // Offers synced from the desktop are re-read too, then the server reads Vinted (at most every 30 min).
+    await refreshCloud().catch(() => {});
     const r = await fetch("/api/refresh", { method: "POST" }).then((x) => x.json());
     for (const k of [...cache.keys()]) if (k.startsWith("/api/latest") || k.startsWith("/api/status")) cache.delete(k);
     if ((manual || r.saved) && parseHash().parts[0] !== "search" && ["", "latest"].includes(parseHash().parts[0] || "")) await route();
@@ -596,7 +602,9 @@ async function refreshLatest(manual) {
     if ($("#refresh")) {
       $("#refresh").disabled = false;
       $("#refresh").classList.remove("spinning");
+      $("#refresh").textContent = `⟳ ${t("refreshNow")}`;
     }
+    showUpdated();
   }
 }
 

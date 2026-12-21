@@ -281,3 +281,5 @@ header .himp.spinning { opacity: .6; }
 .srcline.skelbiu { color: #ff922b; }
 .srcline.vinted-lt { color: #3bc9db; }
 .srcline.vinted-pl { color: #ff6b6b; }
+.refreshnote { margin: 6px 0 0; padding: 8px 12px; border-radius: 10px; background: rgba(34, 197, 94, 0.1); border: 1px solid rgba(34, 197, 94, 0.35); font-size: 0.92rem; }
+.refreshnote strong { display: block; margin-top: 2px; font-size: 1rem; }
