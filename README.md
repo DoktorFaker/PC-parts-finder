@@ -185,6 +185,10 @@ Alternatively use a Cloudflare `[[send_email]]` binding named `EMAIL` (see wrang
 
 - Shops sometimes block requests from Cloudflare's servers. `GET /api/status` shows per-source errors.
   If a source is blocked, run the scrapers from a GitHub Action instead and write to D1 through the Cloudflare API.
-- Card memory variants (RTX 3060 8 GB vs 12 GB) are grouped together.
+- Prices still group memory variants. The RTX 3060, 4060 Ti and 5060 Ti pages show both
+  capacities and identify the one used for FPS estimates. Before comparing two offers,
+  ask for the full model number on the card. For example, in the
+  [Lithuanian catalogue results for `GV-N506TWF2OC`](https://priceinfo.lt/search?q=GV-N506TWF2OC),
+  `-8GD` and `-16GD` identify 8 GB and 16 GB versions of the same RTX 5060 Ti series.
 - More used sources could be added (alio.lt, Vinted for some parts).
 - Parsers depend on each site's HTML; tests in `test/` use saved snippets of each site's markup.

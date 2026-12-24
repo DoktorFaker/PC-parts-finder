@@ -12,6 +12,7 @@ const t = (k, vars = {}) => {
   for (const [a, b] of Object.entries(vars)) s = s.replace(`{${a}}`, b);
   return s;
 };
+const vramLabel = (p) => p.vramOptions?.join(" / ") ?? p.vram;
 const locale = () => ({ pl: "pl-PL", lt: "lt-LT" })[lang] || "en-IE";
 const eur = (n) =>
   n == null ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: "EUR", maximumFractionDigits: n % 1 ? 2 : 0 }).format(n);
@@ -231,7 +232,7 @@ async function pageParts(cat, q) {
          <td class="num">${eur(p.newMin)}</td>
          <td class="num">${p.savingPct != null ? pct(p.savingPct) : "—"}</td>`
       : `<td><a href="#/part/${p.id}">${esc(p.name)}</a>
-          <small>${cat === "gpu" ? `${p.vram} GB · ${p.goodFor ? `${t("goodFor")} ${p.goodFor}` : t("goodForNone")}` : `${p.socket} · ${p.cores}/${p.threads}`}
+          <small>${cat === "gpu" ? `${vramLabel(p)} GB · ${p.goodFor ? `${t("goodFor")} ${p.goodFor}` : t("goodForNone")}` : `${p.socket} · ${p.cores}/${p.threads}`}
           ${p.usedCount ? ` · ${p.usedCount} ${t("offers")}` : ""}</small></td>
          <td class="num"><span class="bar" style="--w:${Math.min(100, (p.score / (cat === "gpu" ? 520 : 172)) * 100)}%"></span>${p.score}</td>
          <td class="num strong">${eur(p.usedMin)}</td><td class="num">${eur(p.newMin)}</td>
@@ -681,7 +682,7 @@ async function pagePart(id, q) {
     : isGpu
     ? [
         [t("perf"), `${p.score} <small>(${t("perfHelpGpu")})</small>`],
-        [t("vram"), `${p.vram} GB`],
+        [t("vram"), `${vramLabel(p)} GB`],
         [t("power"), `${p.tdp} W`],
         [t("released"), p.year],
         ["", p.features.join(" · ")],
@@ -707,6 +708,7 @@ async function pagePart(id, q) {
       <div><span>${t("saving")}</span><strong>${p.savingPct != null ? pct(p.savingPct) : "—"}</strong></div>
     </div>
     ${isGpu ? `<p class="goodfor">${t("goodFor")}: <strong>${p.goodFor ?? t("goodForNone")}</strong></p>` : ""}
+    ${isGpu && p.vramOptions?.length > 1 ? `<p class="hint">${esc(t("vramVariants", { options: vramLabel(p), gb: p.vram }))}</p>` : ""}
     <details class="specs" ${isSpec ? "open" : ""}><summary>${t("specs")}</summary><dl>${specs
       .map(([a, b]) => (b ? `<dt>${a}</dt><dd>${b}</dd>` : ""))
       .join("")}</dl></details>

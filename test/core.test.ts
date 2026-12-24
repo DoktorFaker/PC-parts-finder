@@ -12,6 +12,24 @@ import { CPU_BY_ID } from "../src/data/cpus";
 import { GAMES } from "../src/data/games";
 import { classify } from "../src/scrape";
 
+describe("GPU memory variants", () => {
+  it("keeps the FPS reference capacity in each group and leaves sibling models alone", () => {
+    for (const [id, gb, options] of [
+      ["rtx-3060", 12, [8, 12]],
+      ["rtx-4060-ti", 8, [8, 16]],
+      ["rtx-5060-ti", 16, [8, 16]],
+    ] as const) {
+      const gpu = GPU_BY_ID.get(id)!;
+      expect(gpu.vram).toBe(gb);
+      expect(gpu.vramOptions).toEqual(options);
+      expect(gpu.vramOptions).toContain(gpu.vram);
+    }
+    for (const id of ["rtx-3060-ti", "rtx-4060", "rtx-5060"]) {
+      expect(GPU_BY_ID.get(id)!.vramOptions).toBeUndefined();
+    }
+  });
+});
+
 const fx = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
 
 describe("matchTitle - GPUs", () => {
