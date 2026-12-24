@@ -15,7 +15,10 @@ export interface Gpu {
   name: string;
   brand: "nvidia" | "amd" | "intel";
   score: number;
+  /** Reference capacity for FPS estimates, in GB. */
   vram: number;
+  /** Known capacities when a single price group covers multiple variants. */
+  vramOptions?: number[];
   tdp: number;
   year: number;
   /** Supports hardware ray tracing / AI upscaling generation */
@@ -32,7 +35,8 @@ const g = (
   tdp: number,
   year: number,
   features: string[] = [],
-): Gpu => ({ id, key, name, brand, score, vram, tdp, year, features });
+  vramOptions?: number[],
+): Gpu => ({ id, key, name, brand, score, vram, tdp, year, features, vramOptions });
 
 const DLSS = ["RT", "DLSS"];
 const DLSS3 = ["RT", "DLSS", "Frame Gen"];
@@ -63,7 +67,7 @@ export const GPUS: Gpu[] = [
   g("rtx-2080-ti", "2080 ti", "GeForce RTX 2080 Ti", "nvidia", 150, 11, 250, 2018, DLSS),
   // NVIDIA RTX 30
   g("rtx-3050", "3050", "GeForce RTX 3050", "nvidia", 70, 8, 130, 2022, DLSS),
-  g("rtx-3060", "3060", "GeForce RTX 3060", "nvidia", 100, 12, 170, 2021, DLSS),
+  g("rtx-3060", "3060", "GeForce RTX 3060", "nvidia", 100, 12, 170, 2021, DLSS, [8, 12]),
   g("rtx-3060-ti", "3060 ti", "GeForce RTX 3060 Ti", "nvidia", 130, 8, 200, 2020, DLSS),
   g("rtx-3070", "3070", "GeForce RTX 3070", "nvidia", 150, 8, 220, 2020, DLSS),
   g("rtx-3070-ti", "3070 ti", "GeForce RTX 3070 Ti", "nvidia", 158, 8, 290, 2021, DLSS),
@@ -73,7 +77,7 @@ export const GPUS: Gpu[] = [
   g("rtx-3090-ti", "3090 ti", "GeForce RTX 3090 Ti", "nvidia", 240, 24, 450, 2022, DLSS),
   // NVIDIA RTX 40
   g("rtx-4060", "4060", "GeForce RTX 4060", "nvidia", 118, 8, 115, 2023, DLSS3),
-  g("rtx-4060-ti", "4060 ti", "GeForce RTX 4060 Ti", "nvidia", 140, 8, 160, 2023, DLSS3),
+  g("rtx-4060-ti", "4060 ti", "GeForce RTX 4060 Ti", "nvidia", 140, 8, 160, 2023, DLSS3, [8, 16]),
   g("rtx-4070", "4070", "GeForce RTX 4070", "nvidia", 190, 12, 200, 2023, DLSS3),
   g("rtx-4070-super", "4070 super", "GeForce RTX 4070 Super", "nvidia", 220, 12, 220, 2024, DLSS3),
   g("rtx-4070-ti", "4070 ti", "GeForce RTX 4070 Ti", "nvidia", 245, 12, 285, 2023, DLSS3),
@@ -83,7 +87,7 @@ export const GPUS: Gpu[] = [
   g("rtx-4090", "4090", "GeForce RTX 4090", "nvidia", 410, 24, 450, 2022, DLSS3),
   // NVIDIA RTX 50
   g("rtx-5060", "5060", "GeForce RTX 5060", "nvidia", 140, 8, 145, 2025, DLSS3),
-  g("rtx-5060-ti", "5060 ti", "GeForce RTX 5060 Ti", "nvidia", 160, 16, 180, 2025, DLSS3),
+  g("rtx-5060-ti", "5060 ti", "GeForce RTX 5060 Ti", "nvidia", 160, 16, 180, 2025, DLSS3, [8, 16]),
   g("rtx-5070", "5070", "GeForce RTX 5070", "nvidia", 235, 12, 250, 2025, DLSS3),
   g("rtx-5070-ti", "5070 ti", "GeForce RTX 5070 Ti", "nvidia", 290, 16, 300, 2025, DLSS3),
   g("rtx-5080", "5080", "GeForce RTX 5080", "nvidia", 345, 16, 360, 2025, DLSS3),
